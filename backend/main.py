@@ -1,6 +1,11 @@
-def main():
-    print("Hello from backend!")
+from fastapi import FastAPI
+from routes import router
 
 
-if __name__ == "__main__":
-    main()
+
+app = FastAPI(title="Mine Yara my own financial bot")
+app.include_router(router)
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
