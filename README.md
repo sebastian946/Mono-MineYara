@@ -1,108 +1,108 @@
 # Mine Yara Monorepo
 
-Mine Yara es una app móvil con un agente de IA que ayuda a las personas con sus finanzas personales. A partir de la información financiera del usuario, el agente hace un diagnóstico y arma planes concretos para:
+Mine Yara is a mobile app with an AI agent that helps people with their personal finances. From the user's financial information, the agent produces a diagnosis and builds concrete plans to:
 
-- salir de deudas,
-- comprar algo que el usuario quiere (por ejemplo, un vehículo),
-- ahorrar,
-- mejorar sus ingresos.
+- get out of debt,
+- buy something the user wants (a vehicle, for example),
+- save,
+- improve their income.
 
-A futuro, el usuario podrá subir sus extractos bancarios y el agente le dirá qué mejorar.
+In the future, users will be able to upload their bank statements and the agent will tell them what to improve.
 
-> **Estado actual:** el proyecto está en una etapa inicial. Hoy existen los modelos de datos del backend, la configuración y la app móvil base de Expo. Las rutas de la API, la base de datos, el agente y el RAG están diseñados (como se describe abajo) pero todavía no implementados.
+> **Current status:** the project is at an early stage. The backend data models, the settings and the base Expo mobile app exist today. The API routes, the database, the agent and the RAG are designed (as described below) but not implemented yet.
 
-## Cómo funciona
+## How it works
 
-1. El usuario ingresa y la app le pide su información financiera: ingresos, gastos, pagos de deuda, deudas y ahorros.
-2. El sistema analiza esa información y muestra un diagnóstico: puntaje, nivel de endeudamiento, déficit mensual, resumen y recomendaciones.
-3. Con el análisis a la vista, el usuario decide qué plan armar: salir rápido de una deuda, hacer una compra, ahorrar o mejorar ingresos.
-4. El agente construye el plan teniendo en cuenta ese análisis.
+1. The user signs in and the app asks for their financial information: income, expenses, debt payments, debts and savings.
+2. The system analyzes that information and shows a diagnosis: score, debt level, monthly deficit, summary and recommendations.
+3. With the analysis in front of them, the user decides which plan to build: pay off a debt quickly, make a purchase, save or improve income.
+4. The agent builds the plan taking that analysis into account.
 
-Un usuario puede crear todos los análisis que quiera, y cada plan queda relacionado con un análisis específico.
+A user can create as many analyses as they want, and each plan is tied to one specific analysis.
 
-## Arquitectura
+## Architecture
 
 ```mermaid
 flowchart TD
-    user(["Usuario"])
+    user(["User"])
 
     subgraph mobile["mobile_app/yaraapp"]
-        app["App móvil<br/>Expo · React Native"]
+        app["Mobile app<br/>Expo · React Native"]
     end
 
     subgraph backend["backend"]
         api["API<br/>FastAPI"]
-        models["Modelos<br/>Pydantic"]
-        agent["Agente<br/>LangGraph · LangChain"]
+        models["Models<br/>Pydantic"]
+        agent["Agent<br/>LangGraph · LangChain"]
     end
 
     subgraph pg["PostgreSQL"]
-        tables[("Datos de la app<br/>cuentas · análisis · deudas · ahorros · planes")]
-        vectors[("pgvector<br/>embeddings para RAG")]
+        tables[("App data<br/>accounts · analyses · debts · savings · plans")]
+        vectors[("pgvector<br/>embeddings for RAG")]
     end
 
-    llm["Claude<br/>API de Anthropic"]
+    llm["Claude<br/>Anthropic API"]
 
     user --> app
     app -- "HTTP / JSON" --> api
     api --> models
     api --> agent
-    api -- "lee y guarda" --> tables
-    agent -- "consulta el análisis" --> tables
-    agent -- "busca contexto" --> vectors
-    agent -- "prompt + contexto" --> llm
+    api -- "reads and writes" --> tables
+    agent -- "reads the analysis" --> tables
+    agent -- "retrieves context" --> vectors
+    agent -- "prompt + context" --> llm
 ```
 
-- **App móvil** (`mobile_app/yaraapp`): Expo y React Native con TypeScript. Es lo único que ve el usuario.
-- **API** (`backend`): FastAPI. Valida todo lo que entra y sale con los modelos Pydantic de `backend/models/models.py`.
-- **Agente**: un grafo de LangGraph que usa Claude para escribir el resumen, las recomendaciones y los pasos de cada plan.
-- **PostgreSQL**: una sola base de datos para todo. Las tablas normales guardan los datos de la app y la extensión **pgvector** guarda los embeddings que el agente consulta como RAG.
+- **Mobile app** (`mobile_app/yaraapp`): Expo and React Native with TypeScript. It is the only part the user sees.
+- **API** (`backend`): FastAPI. It validates everything coming in and going out with the Pydantic models in `backend/models/models.py`.
+- **Agent**: a LangGraph graph that uses Claude to write the summary, the recommendations and the steps of each plan.
+- **PostgreSQL**: a single database for everything. Regular tables hold the app data and the **pgvector** extension holds the embeddings the agent retrieves for RAG.
 
-## Flujo y modelos
+## Flow and models
 
-Este diagrama muestra qué modelo viaja en cada paso.
+This diagram shows which model travels at each step.
 
 ```mermaid
 sequenceDiagram
-    actor U as Usuario
-    participant A as App móvil
+    actor U as User
+    participant A as Mobile app
     participant B as API (FastAPI)
-    participant G as Agente (LangGraph + Claude)
+    participant G as Agent (LangGraph + Claude)
     participant D as PostgreSQL + pgvector
 
-    U->>A: Se registra o inicia sesión
+    U->>A: Signs up or logs in
     A->>B: AccountCreate / LoginModel
-    B->>D: Guarda o valida la cuenta
+    B->>D: Stores or checks the account
     B-->>A: AccountOut
 
-    U->>A: Ingresa su información financiera
+    U->>A: Enters their financial information
     A->>B: AnalysisCreate
-    B->>D: Guarda análisis, deudas y ahorros
-    B->>G: Pide el diagnóstico
-    G->>D: Busca contexto (RAG)
+    B->>D: Stores analysis, debts and savings
+    B->>G: Requests the diagnosis
+    G->>D: Retrieves context (RAG)
     G-->>B: score, summary, recommendations
     B-->>A: AnalysisOut
-    A-->>U: Puntaje, nivel de endeudamiento y déficit
+    A-->>U: Score, debt level and deficit
 
-    U->>A: Elige un objetivo para ese análisis
+    U->>A: Picks a goal for that analysis
     A->>B: PlanCreate (analysis_id + goal)
-    B->>G: Pide el plan
-    G->>D: Lee el análisis y busca contexto (RAG)
+    B->>G: Requests the plan
+    G->>D: Reads the analysis and retrieves context (RAG)
     G-->>B: name, description, steps
-    B->>D: Guarda el plan
+    B->>D: Stores the plan
     B-->>A: PlanOut
-    A-->>U: Plan paso a paso
+    A-->>U: Step-by-step plan
 ```
 
-## Relación entre los datos
+## Data relationships
 
 ```mermaid
 erDiagram
-    ACCOUNT ||--o{ ANALYSIS : "crea"
-    ANALYSIS ||--o{ DEBT : "incluye"
-    ANALYSIS ||--o{ SAVING : "incluye"
-    ANALYSIS ||--o{ PLAN : "respalda"
-    DEBT |o--o{ PLAN : "deuda objetivo"
+    ACCOUNT ||--o{ ANALYSIS : "creates"
+    ANALYSIS ||--o{ DEBT : "includes"
+    ANALYSIS ||--o{ SAVING : "includes"
+    ANALYSIS ||--o{ PLAN : "backs"
+    DEBT |o--o{ PLAN : "target debt"
 
     ACCOUNT {
         int id
@@ -141,39 +141,39 @@ erDiagram
     }
 ```
 
-El plan también guarda el detalle de su objetivo: la compra (`BuyingInfo`: nombre y precio) o la meta de ahorro (`SavingGoal`: nombre, monto y fecha opcional). Las deudas se guardan y se referencian por `id`; el nombre es solo lo que ve el usuario.
+The plan also stores the details of its goal: the purchase (`BuyingInfo`: name and price) or the saving goal (`SavingGoal`: name, amount and optional date). Debts are stored and referenced by `id`; the name is only what the user sees.
 
-### Diagnóstico del análisis
+### Analysis diagnosis
 
-| Dato | Cómo se obtiene |
+| Value | How it is obtained |
 | --- | --- |
-| Deuda total | Suma de los montos de las deudas |
-| Balance mensual | Ingresos − gastos − pagos de deuda |
-| Déficit | Lo que falta cada mes cuando el balance es negativo; 0 si no falta |
-| Nivel de endeudamiento | Fórmula fija según el porcentaje del ingreso que se va en pagos de deuda |
-| Puntaje (0 a 100), resumen y recomendaciones | Se llenan cuando se procesa el análisis |
+| Total debt | Sum of the debt amounts |
+| Monthly balance | Income − expenses − debt payments |
+| Deficit | The monthly shortfall when the balance is negative; 0 otherwise |
+| Debt level | Fixed formula based on the share of income spent on debt payments |
+| Score (0 to 100), summary and recommendations | Filled in when the analysis is processed |
 
-Niveles de endeudamiento:
+Debt levels:
 
-| Pagos de deuda / ingreso mensual | Nivel |
+| Debt payments / monthly income | Level |
 | --- | --- |
-| Menos de 20 % | `low` |
-| De 20 % a menos de 35 % | `moderate` |
-| De 35 % a menos de 50 % | `high` |
-| 50 % o más | `critical` |
+| Below 20% | `low` |
+| 20% to below 35% | `moderate` |
+| 35% to below 50% | `high` |
+| 50% or more | `critical` |
 
-Sin ingresos, el nivel es `critical` si hay pagos de deuda y `low` si no los hay.
+With no income, the level is `critical` if there are debt payments and `low` if there are none.
 
-## Estructura del repositorio
+## Repository structure
 
-| Carpeta | Contenido | Herramientas |
+| Folder | Contents | Tools |
 | --- | --- | --- |
-| `backend/` | API, modelos, agente y acceso a datos | Python 3.13, uv, FastAPI, LangGraph |
-| `mobile_app/yaraapp/` | App móvil | Expo SDK 58, React Native, TypeScript, bun |
+| `backend/` | API, models, agent and data access | Python 3.13, uv, FastAPI, LangGraph |
+| `mobile_app/yaraapp/` | Mobile app | Expo SDK 58, React Native, TypeScript, bun |
 
-Los dos proyectos son independientes y solo comparten el archivo `.env` de la raíz.
+The two projects are independent and only share the `.env` file at the repository root.
 
-## Puesta en marcha
+## Getting started
 
 ### Backend
 
@@ -182,18 +182,18 @@ cd backend
 uv sync
 ```
 
-Los comandos se ejecutan desde `backend/`, porque la configuración lee el `.env` de la raíz con una ruta relativa. Variables que debe tener ese `.env`:
+Run commands from `backend/`, because the settings load the root `.env` through a relative path. Variables that `.env` must define:
 
-| Variable | Uso |
+| Variable | Purpose |
 | --- | --- |
-| `DB_NAME`, `DB_HOST`, `DB_USERNAME`, `DB_PASSWORD` | Conexión a PostgreSQL |
-| `API_AUTH_KEY` | Autenticación de la API |
-| `LOCALHOST_API` | Dirección local de la API |
-| `ANTHROPIC_API_KEY` | Acceso a Claude (opcional por ahora) |
+| `DB_NAME`, `DB_HOST`, `DB_USERNAME`, `DB_PASSWORD` | PostgreSQL connection |
+| `API_AUTH_KEY` | API authentication |
+| `LOCALHOST_API` | Local address of the API |
+| `ANTHROPIC_API_KEY` | Access to Claude (optional for now) |
 
-Todavía no hay un servidor ASGI entre las dependencias, así que la API aún no se puede levantar.
+There is no ASGI server among the dependencies yet, so the API cannot be started for now.
 
-### App móvil
+### Mobile app
 
 ```bash
 cd mobile_app/yaraapp
