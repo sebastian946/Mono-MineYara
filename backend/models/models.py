@@ -2,7 +2,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum
 from typing import Self
-
+from fastapi import HTTPException
 from pydantic import BaseModel, EmailStr, Field, SecretStr, computed_field, model_validator
 
 
@@ -64,7 +64,7 @@ class LoginModel(BaseModel):
 
 
 class ResponseModel(BaseModel):
-    status: str
+    status: HTTPException
     message: str
 
 
