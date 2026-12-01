@@ -16,3 +16,5 @@ class Setting(BaseSettings):
     #API Process
     API_AUTH_KEY: SecretStr
     LOCALHOST_API: str
+
+settings = Setting()
