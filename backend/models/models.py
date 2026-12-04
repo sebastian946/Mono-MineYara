@@ -2,7 +2,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum
 from typing import Self
-from fastapi import HTTPException
+
 from pydantic import BaseModel, EmailStr, Field, SecretStr, computed_field, model_validator
 
 
@@ -64,7 +64,8 @@ class LoginModel(BaseModel):
 
 
 class ResponseModel(BaseModel):
-    status: HTTPException
+    # HTTP status code of the response (200, 201, ...).
+    status: int
     message: str
 
 
@@ -101,6 +102,14 @@ class AnalysisCreate(BaseModel):
     description: str
     debts: list[DebtInfo] = Field(default_factory=list)
     savings: list[SavingInfo] = Field(default_factory=list)
+
+
+class AnalysisFeedback(BaseModel):
+    """The part of the analysis the agent writes. Everything else in AnalysisOut comes from the backend."""
+
+    score: int = Field(ge=0, le=100, description="Overall financial health, 0 (worst) to 100 (best).")
+    summary: str = Field(description="Short diagnosis of the user's financial situation.")
+    recommendations: list[str] = Field(description="Concrete actions the user can take, most important first.")
 
 
 class AnalysisOut(AnalysisCreate):
