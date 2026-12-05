@@ -168,6 +168,7 @@ class BuyingInfo(BaseModel):
 
     name: str
     price: Decimal = Field(ge=0)
+    timeframe_months: int = Field(gt=0, description="How many months the user wants to save for this purchase.")
 
 
 class SavingGoal(BaseModel):
@@ -200,6 +201,15 @@ class PlanCreate(BaseModel):
         return self
 
 
+class PlanFeedback(BaseModel):
+    """The part of the plan the agent writes. Everything else in PlanOut comes from the backend."""
+
+    name: str = Field(description="Short title of the plan.")
+    description: str = Field(description="What the plan achieves and in how long.")
+    recommendations: list[str] = Field(description="Supporting advice that is not a step of the plan.")
+    steps: list[str] = Field(description="Concrete actions, in the order the user should take them.")
+
+
 class PlanOut(PlanCreate):
     id: int
     status: PlanStatus
@@ -207,6 +217,7 @@ class PlanOut(PlanCreate):
     # Written by the agent.
     name: str
     description: str
+    recommendations: list[str]
     steps: list[str]
     started_at: date | None = None
     completed_at: date | None = None
