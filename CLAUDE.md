@@ -59,6 +59,10 @@ No ASGI server is in the dependencies yet (`fastapi` is installed without the `s
 - `db/db.py` — database access (currently empty; no DB driver is in the dependencies yet — the target is PostgreSQL with pgvector).
 - `settings/settings.py` — a `pydantic-settings` `Setting` class, instantiated at import time as `settings`.
 
+### LangSmith tracing
+
+Tracing is configured only through the root `.env` (`LANGSMITH_TRACING`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`, optional `LANGSMITH_ENDPOINT`). LangChain reads those from the process environment, which pydantic-settings does not populate, so `configure_langsmith()` in `settings/settings.py` copies them into `os.environ` at import. With tracing on, graph runs, nodes and model calls are traced automatically — do not add `@traceable` to graph nodes or wrap the client. The run name in LangSmith is the `name` passed to `builder.compile()`.
+
 ### Things that will bite
 
 - `settings = Setting()` runs on import and requires `DB_NAME`, `DB_HOST`, `DB_USERNAME`, `DB_PASSWORD`, `API_AUTH_KEY` and `LOCALHOST_API` (`ANTHROPIC_API_KEY` is optional). The root `.env` and `.env.example` are currently empty, so importing the settings module raises a validation error until those are filled in. When adding a setting, add its key to `.env.example` too.
