@@ -1,3 +1,5 @@
+import os
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import SecretStr, ValidationError, field_validator, model_validator
 
@@ -6,6 +8,13 @@ class Setting(BaseSettings):
 
     # AI settings
     ANTHROPIC_API_KEY: SecretStr | None = None
+
+    ## Langsmith Config (optional: leave tracing off to run without LangSmith)
+    langsmith_tracing: bool = False
+    langsmith_api_key: SecretStr | None = None
+    langsmith_project: str = "mine-yara"
+    # Only needed outside the default US region, e.g. https://eu.api.smith.langchain.com
+    langsmith_endpoint: str | None = None
 
     #BD configurations
     DB_NAME: str
@@ -18,3 +27,25 @@ class Setting(BaseSettings):
     LOCALHOST_API: str
 
 settings = Setting()
+
+
+def configure_langsmith() -> None:
+    """Hand the LangSmith settings to LangChain/LangGraph.
+
+    They read LANGSMITH_* from the process environment, but pydantic-settings only loads
+    the .env file into `settings`, so the values are copied over here. With tracing on,
+    every graph run, node and model call is traced automatically; no decorators needed.
+    """
+    if not settings.langsmith_tracing:
+        os.environ["LANGSMITH_TRACING"] = "false"
+        return
+    if settings.langsmith_api_key is None or not settings.langsmith_api_key.get_secret_value():
+        raise RuntimeError("LANGSMITH_TRACING is true but LANGSMITH_API_KEY is not set in the .env file")
+    os.environ["LANGSMITH_TRACING"] = "true"
+    os.environ["LANGSMITH_API_KEY"] = settings.langsmith_api_key.get_secret_value()
+    os.environ["LANGSMITH_PROJECT"] = settings.langsmith_project
+    if settings.langsmith_endpoint:
+        os.environ["LANGSMITH_ENDPOINT"] = settings.langsmith_endpoint
+
+
+configure_langsmith()

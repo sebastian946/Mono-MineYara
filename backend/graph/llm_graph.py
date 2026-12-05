@@ -90,7 +90,8 @@ builder.add_node("init", start_analysis)
 builder.add_edge(START, "init")
 builder.add_edge("init", END)
 
-graph = builder.compile()
+# The name is what each run is called in LangSmith.
+graph = builder.compile(name="financial_analysis")
 
 
 # ---------------------------------------------------------------------------
@@ -106,20 +107,20 @@ graph = builder.compile()
 # ---------------------------------------------------------------------------
 
 # Healthy: positive cash flow, some debt, some savings.
-# SAMPLE_ANALYSIS = {
-#     "monthly_income": "5000",
-#     "monthly_expenses": "3000",
-#     "monthly_debt_payments": "500",
-#     "description": "I want to know how my finances are doing",
-#     "debts": [
-#         {"name": "Credit Card", "amount": "2000", "interest_rate": "28.5", "due_date": "2027-06-01"},
-#         {"name": "Car Loan", "amount": "10000", "interest_rate": "12", "due_date": "2029-06-01"},
-#     ],
-#     "savings": [
-#         {"name": "Emergency Fund", "amount": "1000"},
-#         {"name": "Retirement Account", "amount": "5000"},
-#     ],
-# }
+SAMPLE_ANALYSIS = {
+    "monthly_income": "5000",
+    "monthly_expenses": "3000",
+    "monthly_debt_payments": "500",
+    "description": "I want to know how my finances are doing",
+    "debts": [
+        {"name": "Credit Card", "amount": "2000", "interest_rate": "28.5", "due_date": "2027-06-01"},
+        {"name": "Car Loan", "amount": "10000", "interest_rate": "12", "due_date": "2029-06-01"},
+    ],
+    "savings": [
+        {"name": "Emergency Fund", "amount": "1000"},
+        {"name": "Retirement Account", "amount": "5000"},
+    ],
+}
 
 # Deficit: spends more than they earn and has no savings.
 # SAMPLE_ANALYSIS = {
@@ -164,11 +165,11 @@ graph = builder.compile()
 # }
 
 # Minimal: only the required fields, in Spanish to check the answer language.
-SAMPLE_ANALYSIS = {
-    "monthly_income": "1500",
-    "monthly_expenses": "1400",
-    "description": "Quiero empezar a ahorrar pero no sé cómo",
-}
+# SAMPLE_ANALYSIS = {
+#     "monthly_income": "1500",
+#     "monthly_expenses": "1400",
+#     "description": "Quiero empezar a ahorrar pero no sé cómo",
+# }
 
 
 def invoke_graph(sample: dict[str, Any] = SAMPLE_ANALYSIS) -> AnalysisFeedback:
