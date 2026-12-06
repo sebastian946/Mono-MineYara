@@ -71,6 +71,13 @@ class LoginModel(BaseModel):
     password: SecretStr
 
 
+class TokenOut(BaseModel):
+    """Returned by login. Send it on later requests as the header `Authorization: Bearer <access_token>`."""
+
+    access_token: str
+    token_type: str = "bearer"
+
+
 class ResponseModel(BaseModel):
     # HTTP status code of the response (200, 201, ...).
     status: int
@@ -216,6 +223,10 @@ class PlanFeedback(BaseModel):
     description: str = Field(description="What the plan achieves and in how long.")
     recommendations: list[str] = Field(description="Supporting advice that is not a step of the plan.")
     steps: list[str] = Field(description="Concrete actions, in the order the user should take them.")
+
+
+class PlanStatusUpdate(BaseModel):
+    status: PlanStatus
 
 
 class PlanOut(PlanCreate):

@@ -26,8 +26,9 @@ def get_engine() -> Engine:
 
 @lru_cache
 def get_session_factory() -> sessionmaker[Session]:
-    # expire_on_commit=False keeps objects readable after commit, which the CRUD functions rely on.
-    return sessionmaker(bind=get_engine(), expire_on_commit=False)
+    # Objects are re-read from the database after each commit (the default), so what a create
+    # returns is exactly what a later read returns, e.g. amounts with their two decimals.
+    return sessionmaker(bind=get_engine())
 
 
 def get_session() -> Iterator[Session]:

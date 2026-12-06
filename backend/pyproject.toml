@@ -17,6 +17,7 @@ dependencies = [
     "psycopg[binary]>=3.3.9",
     "uvicorn[standard]>=0.55.0",
     "pwdlib[argon2]>=0.4.2",
+    "pyjwt>=2.15.1",
 ]
 
 [dependency-groups]
