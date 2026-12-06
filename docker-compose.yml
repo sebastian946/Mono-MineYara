@@ -1,0 +1,45 @@
+# Local stack: the API and its PostgreSQL database (with the pgvector extension).
+#
+#   docker compose up --build      start everything (API docs on http://localhost:8000/docs)
+#   docker compose up -d db        start only the database, to run the API with uv
+#   docker compose down            stop; add -v to also delete the database data
+#
+# Values come from the .env file next to this file (see .env.example).
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    ports:
+      # Reachable from your machine at localhost:DB_PORT.
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+      # Runs only the first time the database is created.
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Inside the compose network the database is the "db" service on its own port.
+      DB_HOST: db
+      DB_PORT: "5432"
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db_data:

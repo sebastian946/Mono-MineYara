@@ -37,7 +37,7 @@ Both are at an early scaffold stage; several backend modules are empty placehold
 - **PostgreSQL is the only datastore.** Regular tables hold accounts, analyses, debts, savings and plans; the **pgvector** extension in the same database holds the embeddings the agent retrieves for RAG. Do not introduce a separate vector store or another database.
 - The API persists data and computes the deterministic parts of the diagnosis; the agent writes the narrative parts (summary, recommendations, plan steps).
 
-Only the models, settings and the Expo starter exist so far; routes, DB layer, agent graph and RAG are not implemented.
+Built so far: models, settings, the two agent graphs, the DB layer with its CRUD functions, and the Docker stack. Not built yet: the routes still return placeholder data (they call neither the CRUD nor the graphs), there is no auth, no RAG, and the mobile app is the Expo starter.
 
 ## Backend (`backend/`)
 
@@ -48,15 +48,52 @@ uv sync                 # install dependencies into backend/.venv
 uv add <package>        # add a dependency
 ```
 
-No ASGI server is in the dependencies yet (`fastapi` is installed without the `standard` extra, and `uvicorn` is not in `uv.lock`), so one must be added before the app can be served, e.g. `uv add uvicorn` then `uv run uvicorn main:app --reload`. There is no test suite or linter configured.
+```bash
+uv run uvicorn main:app --reload    # serve the API locally (needs the database up)
+uv run python -m graph.llm_graph    # manual test of both graphs (two billed Claude calls)
+```
+
+Docker, run from the repository root (`docker-compose.yml` reads the root `.env`):
+
+```bash
+docker compose up --build    # API on :8000 (docs at /docs) + PostgreSQL with pgvector
+docker compose up -d db      # only the database, to run the API with uv
+docker compose down          # stop; -v also deletes the database volume
+```
+
+The database is published on the host at `DB_PORT`. Inside compose the API always reaches it as `db:5432` (compose overrides `DB_HOST`/`DB_PORT` for the `api` service). If the host already runs its own PostgreSQL on 5432, connections to `localhost:5432` silently reach that one instead of the container and fail with a password error — set `DB_PORT` to another port such as 5433.
+
+Tests (pytest, in `backend/tests/`):
+
+```bash
+uv run pytest                                     # whole suite
+uv run pytest tests/test_crud_plans.py            # one file
+uv run pytest tests/test_api.py::test_health      # one test (file::name)
+uv run pytest -k "debt_level"                     # tests whose name matches
+```
+
+- Tests never touch the real database, Claude or LangSmith. `tests/conftest.py` forces tracing off and supplies placeholder settings, so the suite runs without a `.env`.
+- The `session` fixture gives a clean database per test: SQLite in memory by default, or the database in `TEST_DATABASE_URL`. It drops and recreates every table, so never point `TEST_DATABASE_URL` at the development database.
+- Graph tests replace `llm_graph.get_llm` with a fake model; keep that pattern rather than calling Claude from tests.
+- The `client` fixture does not run the app's startup hook, so API tests need no database unless they override `get_session`.
+
+CI is `.github/workflows/backend.yml` (pull requests, and pushes to `main`, that touch the backend or Docker files): the suite on SQLite, the suite again on a `pgvector/pgvector:pg17` service container, and a Docker image build. The mobile app has no CI yet.
+
+No linter is configured.
 
 ### Layout and intended flow
 
-- `main.py` — creates the FastAPI app, mounts the router from `routes`, exposes `GET /health`.
-- `routes/router.py` — API routes (currently empty).
+- `main.py` — creates the FastAPI app, mounts the router, exposes `GET /health`, and calls `init_db()` in its lifespan.
+- `routes/router.py` — API routes under `/api`; they still return placeholder data.
 - `models/models.py` — all Pydantic schemas, in two groups: API/account models (`AccountCreate`, `AccountOut`, `LoginModel`, `ResponseModel`) and the analysis/plan domain. `AnalysisCreate` nests `DebtInfo` and `SavingInfo` (current state); `PlanCreate` carries the `GoalType` plus the goal's details (`target_debt_id`, `purchase: BuyingInfo`, `saving_goal: SavingGoal`), validated against the goal. Debts are stored and referenced by id (`DebtOut`); the name is only what the user sees. `SavingInfo` is existing savings for the analysis, `SavingGoal` is a plan's target — keep them separate. Fields written when the analysis/plan is processed (`score` 0–100, `summary`, `recommendations` on the analysis; `name`, `description`, `steps` on the plan) live only on the `*Out` models, as do the computed `total_debt`, `monthly_balance`, `deficit`, `debt_to_income_ratio` and `debt_level`. `debt_level` is a fixed formula, not an LLM output: debt payments ÷ income against `DEBT_LEVEL_LIMITS` (<20% low, <35% moderate, <50% high, else critical). The financial diagnosis (score, debt level, deficit) belongs to the analysis and is shown there; plans reach it through `analysis_id` rather than copying it. Convention: `*Create` is what the client sends (no `id`, no `user_id` — the user comes from auth), `*Out` extends it with server-generated fields. Money is `Decimal`, dates are `date`/`datetime`, statuses and the goal type are enums.
 - `graph/llm_graph.py` — two separate LangGraph graphs, because a plan must not redo the analysis and one stored analysis can back several plans: `analysis_graph` (input `AnalysisCreate` → `AnalysisFeedback`) and `plan_graph` (input the stored `AnalysisOut` + `PlanCreate` → `PlanFeedback`). Both go through `ask_structured()`: task instructions in the system message after `SYSTEM_RULES`, user data as JSON inside `<user_input>` tags, structured output with `method="json_schema"`. The model only ever returns a `*Feedback` model — never ask it for a `*Out` model, which holds ids, status and dates the backend owns. `uv run python -m graph.llm_graph` runs both against Claude with the sample data in the file (two billed calls).
-- `db/db.py` — database access (currently empty; no DB driver is in the dependencies yet — the target is PostgreSQL with pgvector).
+- `db/` — synchronous SQLAlchemy 2 on PostgreSQL (psycopg driver).
+  - `db.py`: lazily built engine, `get_session` (FastAPI dependency) and `init_db()`, which runs `create_all` at startup. There are no migrations: `create_all` never alters an existing table, so a changed column needs a manual `ALTER` or a fresh volume until Alembic is added.
+  - `tables.py`: the ORM tables (`Account`, `Analysis`, `Debt`, `Saving`, `Plan`). These are separate from the Pydantic models on purpose; a field added to a model usually needs its column here too. JSON columns use JSONB on PostgreSQL and plain JSON elsewhere, and enums are stored as strings, so the tables also work on SQLite for tests.
+  - `crud.py`: all database operations. Functions take a `Session`, return the Pydantic `*Out` models, commit themselves, return `None` from `get_*` when missing, and raise `NotFoundError` / `EmailAlreadyRegisteredError`. Most accept `user_id` to restrict the operation to rows owned by that account — pass the authenticated user's id.
+  - `security.py`: Argon2 password hashing (`pwdlib`). Passwords are only ever stored hashed.
+  - Because sessions are synchronous, routes that use them must be declared `def`, not `async def`.
+  - The intended write path: `create_analysis` (pending) → run `analysis_graph` → `save_analysis_feedback` (completed); for plans, run `plan_graph` first, then `create_plan(data, feedback)`.
 - `settings/settings.py` — a `pydantic-settings` `Setting` class, instantiated at import time as `settings`.
 
 ### LangSmith tracing
@@ -65,8 +102,9 @@ Tracing is configured only through the root `.env` (`LANGSMITH_TRACING`, `LANGSM
 
 ### Things that will bite
 
-- `settings = Setting()` runs on import and requires `DB_NAME`, `DB_HOST`, `DB_USERNAME`, `DB_PASSWORD`, `API_AUTH_KEY` and `LOCALHOST_API` (`ANTHROPIC_API_KEY` is optional). The root `.env` and `.env.example` are currently empty, so importing the settings module raises a validation error until those are filled in. When adding a setting, add its key to `.env.example` too.
-- The packages (`routes`, `models`, `settings`, `db`, `graph`) have no `__init__.py`. `from routes import router` in `main.py` therefore binds the `routes/router.py` *module*, not an `APIRouter`, and `routes/router.py` is empty — so `main.py` does not start as-is. Define an `APIRouter` in `routes/router.py` and import it as `from routes.router import router`.
+- `settings = Setting()` runs on import and requires `DB_NAME`, `DB_HOST`, `DB_USERNAME`, `DB_PASSWORD`, `API_AUTH_KEY` and `LOCALHOST_API` (the Anthropic and LangSmith keys are optional), so importing almost any backend module fails with a validation error if the root `.env` is missing them. When adding a setting, add its key to `.env.example` too.
+- The packages (`routes`, `models`, `settings`, `db`, `graph`) have no `__init__.py`. Import the module explicitly (`from routes.router import router`, `import db.tables`); `from routes import router` binds the module, not the object inside it.
+- In the Docker image there is no `../.env` file; settings come from the environment variables compose injects with `env_file`.
 
 ## Mobile app (`mobile_app/yaraapp/`)
 

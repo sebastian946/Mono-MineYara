@@ -1,0 +1,294 @@
+"""CRUD operations. Every function takes a session and returns the Pydantic `*Out` models.
+
+Conventions:
+- `get_*` returns None when the row does not exist.
+- `list_*` returns a list, newest first.
+- Functions that change a row raise NotFoundError when it does not exist.
+- `delete_*` returns True when a row was deleted and False when there was nothing to delete.
+- Each function commits its own changes.
+- `user_id`, where accepted, restricts the operation to rows that belong to that account;
+  pass the authenticated user's id so nobody can read or change someone else's data.
+"""
+
+from datetime import date
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from db.security import hash_password, verify_password
+from db.tables import Account, Analysis, Debt, Plan, Saving
+from models.models import (
+    AccountCreate,
+    AccountOut,
+    AccountUpdate,
+    AnalysisCreate,
+    AnalysisFeedback,
+    AnalysisOut,
+    AnalysisStatus,
+    PlanCreate,
+    PlanFeedback,
+    PlanOut,
+    PlanStatus,
+)
+
+
+class NotFoundError(Exception):
+    """The row the operation needs does not exist (or does not belong to the user)."""
+
+
+class EmailAlreadyRegisteredError(Exception):
+    """An account with that email already exists."""
+
+
+def _normalize_email(email: str) -> str:
+    return email.strip().lower()
+
+
+# ---------------------------------------------------------------------------
+# Accounts
+# ---------------------------------------------------------------------------
+
+def _account_out(account: Account) -> AccountOut:
+    return AccountOut.model_validate(account, from_attributes=True)
+
+
+def create_account(session: Session, data: AccountCreate) -> AccountOut:
+    account = Account(
+        full_name=data.full_name,
+        email=_normalize_email(data.email),
+        password_hash=hash_password(data.password.get_secret_value()),
+        location=data.location,
+    )
+    session.add(account)
+    try:
+        session.commit()
+    except IntegrityError as error:
+        session.rollback()
+        raise EmailAlreadyRegisteredError(account.email) from error
+    return _account_out(account)
+
+
+def get_account(session: Session, account_id: int) -> AccountOut | None:
+    account = session.get(Account, account_id)
+    return _account_out(account) if account else None
+
+
+def get_account_by_email(session: Session, email: str) -> AccountOut | None:
+    account = session.scalar(select(Account).where(Account.email == _normalize_email(email)))
+    return _account_out(account) if account else None
+
+
+def authenticate_account(session: Session, email: str, password: str) -> AccountOut | None:
+    """Return the account when the email and password match; None otherwise. Use it for login."""
+    account = session.scalar(select(Account).where(Account.email == _normalize_email(email)))
+    if account is None or not verify_password(password, account.password_hash):
+        return None
+    return _account_out(account)
+
+
+def update_account(session: Session, account_id: int, data: AccountUpdate) -> AccountOut:
+    """Change only the fields that were sent."""
+    account = session.get(Account, account_id)
+    if account is None:
+        raise NotFoundError(f"account {account_id}")
+    changes = data.model_dump(exclude_unset=True)
+    if "password" in changes:
+        password = changes.pop("password")
+        if password is not None:
+            account.password_hash = hash_password(password.get_secret_value())
+    for field, value in changes.items():
+        if value is not None:
+            setattr(account, field, value)
+    session.commit()
+    return _account_out(account)
+
+
+def delete_account(session: Session, account_id: int) -> bool:
+    """Delete the account together with its analyses and plans."""
+    account = session.get(Account, account_id)
+    if account is None:
+        return False
+    session.delete(account)
+    session.commit()
+    return True
+
+
+# ---------------------------------------------------------------------------
+# Analyses
+# ---------------------------------------------------------------------------
+
+def _analysis_out(analysis: Analysis) -> AnalysisOut:
+    return AnalysisOut.model_validate(analysis, from_attributes=True)
+
+
+def _find_analysis(session: Session, analysis_id: int, user_id: int | None) -> Analysis | None:
+    query = select(Analysis).where(Analysis.id == analysis_id)
+    if user_id is not None:
+        query = query.where(Analysis.user_id == user_id)
+    return session.scalar(query)
+
+
+def _require_analysis(session: Session, analysis_id: int, user_id: int | None) -> Analysis:
+    analysis = _find_analysis(session, analysis_id, user_id)
+    if analysis is None:
+        raise NotFoundError(f"analysis {analysis_id}")
+    return analysis
+
+
+def create_analysis(session: Session, user_id: int, data: AnalysisCreate) -> AnalysisOut:
+    """Store the user's financial snapshot as a pending analysis, with its debts and savings."""
+    if session.get(Account, user_id) is None:
+        raise NotFoundError(f"account {user_id}")
+    analysis = Analysis(
+        user_id=user_id,
+        monthly_income=data.monthly_income,
+        monthly_expenses=data.monthly_expenses,
+        monthly_debt_payments=data.monthly_debt_payments,
+        description=data.description,
+        status=AnalysisStatus.pending,
+        recommendations=[],
+        debts=[Debt(**debt.model_dump()) for debt in data.debts],
+        savings=[Saving(**saving.model_dump()) for saving in data.savings],
+    )
+    session.add(analysis)
+    session.commit()
+    return _analysis_out(analysis)
+
+
+def get_analysis(session: Session, analysis_id: int, user_id: int | None = None) -> AnalysisOut | None:
+    analysis = _find_analysis(session, analysis_id, user_id)
+    return _analysis_out(analysis) if analysis else None
+
+
+def list_analyses(session: Session, user_id: int) -> list[AnalysisOut]:
+    query = select(Analysis).where(Analysis.user_id == user_id).order_by(Analysis.created_at.desc(), Analysis.id.desc())
+    return [_analysis_out(analysis) for analysis in session.scalars(query)]
+
+
+def save_analysis_feedback(
+    session: Session, analysis_id: int, feedback: AnalysisFeedback, user_id: int | None = None
+) -> AnalysisOut:
+    """Store what the agent wrote (the output of analysis_graph) and mark the analysis completed."""
+    analysis = _require_analysis(session, analysis_id, user_id)
+    analysis.score = feedback.score
+    analysis.summary = feedback.summary
+    analysis.recommendations = list(feedback.recommendations)
+    analysis.status = AnalysisStatus.completed
+    session.commit()
+    return _analysis_out(analysis)
+
+
+def set_analysis_status(
+    session: Session, analysis_id: int, status: AnalysisStatus, user_id: int | None = None
+) -> AnalysisOut:
+    """Move the analysis to another status, e.g. processing while the agent runs or failed on error."""
+    analysis = _require_analysis(session, analysis_id, user_id)
+    analysis.status = status
+    session.commit()
+    return _analysis_out(analysis)
+
+
+def delete_analysis(session: Session, analysis_id: int, user_id: int | None = None) -> bool:
+    """Delete the analysis together with its debts, savings and plans."""
+    analysis = _find_analysis(session, analysis_id, user_id)
+    if analysis is None:
+        return False
+    session.delete(analysis)
+    session.commit()
+    return True
+
+
+# ---------------------------------------------------------------------------
+# Plans
+# ---------------------------------------------------------------------------
+
+def _plan_out(plan: Plan) -> PlanOut:
+    return PlanOut.model_validate(plan, from_attributes=True)
+
+
+def _find_plan(session: Session, plan_id: int, user_id: int | None) -> Plan | None:
+    query = select(Plan).where(Plan.id == plan_id)
+    if user_id is not None:
+        query = query.join(Analysis).where(Analysis.user_id == user_id)
+    return session.scalar(query)
+
+
+def create_plan(
+    session: Session, data: PlanCreate, feedback: PlanFeedback, user_id: int | None = None
+) -> PlanOut:
+    """Store a plan: the user's goal (`data`) plus what the agent wrote (`feedback`, from plan_graph)."""
+    analysis = _require_analysis(session, data.analysis_id, user_id)
+    if data.target_debt_id is not None and all(debt.id != data.target_debt_id for debt in analysis.debts):
+        raise NotFoundError(f"debt {data.target_debt_id} in analysis {analysis.id}")
+    plan = Plan(
+        analysis_id=analysis.id,
+        goal=data.goal,
+        target_debt_id=data.target_debt_id,
+        purchase=data.purchase.model_dump(mode="json") if data.purchase else None,
+        saving_goal=data.saving_goal.model_dump(mode="json") if data.saving_goal else None,
+        status=PlanStatus.pending,
+        name=feedback.name,
+        description=feedback.description,
+        recommendations=list(feedback.recommendations),
+        steps=list(feedback.steps),
+    )
+    session.add(plan)
+    session.commit()
+    return _plan_out(plan)
+
+
+def get_plan(session: Session, plan_id: int, user_id: int | None = None) -> PlanOut | None:
+    plan = _find_plan(session, plan_id, user_id)
+    return _plan_out(plan) if plan else None
+
+
+def list_plans(session: Session, analysis_id: int, user_id: int | None = None) -> list[PlanOut]:
+    """Plans built from one analysis."""
+    query = select(Plan).where(Plan.analysis_id == analysis_id)
+    if user_id is not None:
+        query = query.join(Analysis).where(Analysis.user_id == user_id)
+    query = query.order_by(Plan.created_at.desc(), Plan.id.desc())
+    return [_plan_out(plan) for plan in session.scalars(query)]
+
+
+def list_plans_for_user(session: Session, user_id: int) -> list[PlanOut]:
+    """Every plan of an account, across all its analyses."""
+    query = (
+        select(Plan)
+        .join(Analysis)
+        .where(Analysis.user_id == user_id)
+        .order_by(Plan.created_at.desc(), Plan.id.desc())
+    )
+    return [_plan_out(plan) for plan in session.scalars(query)]
+
+
+def update_plan_status(
+    session: Session, plan_id: int, status: PlanStatus, user_id: int | None = None
+) -> PlanOut:
+    """Move the plan to another status, stamping when it was started and completed."""
+    plan = _find_plan(session, plan_id, user_id)
+    if plan is None:
+        raise NotFoundError(f"plan {plan_id}")
+    today = date.today()
+    plan.status = status
+    if status is PlanStatus.pending:
+        plan.started_at = None
+        plan.completed_at = None
+    elif status is PlanStatus.in_progress:
+        plan.started_at = plan.started_at or today
+        plan.completed_at = None
+    else:
+        plan.started_at = plan.started_at or today
+        plan.completed_at = today
+    session.commit()
+    return _plan_out(plan)
+
+
+def delete_plan(session: Session, plan_id: int, user_id: int | None = None) -> bool:
+    plan = _find_plan(session, plan_id, user_id)
+    if plan is None:
+        return False
+    session.delete(plan)
+    session.commit()
+    return True
