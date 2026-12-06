@@ -37,8 +37,11 @@ class Setting(BaseSettings):
         )
 
     #API Process
+    # Secret that signs the login tokens. Changing it logs every user out.
     API_AUTH_KEY: SecretStr
     LOCALHOST_API: str
+    # How long a login token stays valid (default: 24 hours).
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24
 
 settings = Setting()
 

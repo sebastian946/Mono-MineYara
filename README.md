@@ -9,7 +9,7 @@ Mine Yara is a mobile app with an AI agent that helps people with their personal
 
 In the future, users will be able to upload their bank statements and the agent will tell them what to improve.
 
-> **Current status:** the project is at an early stage. The backend has its data models, the agent (analysis and plan graphs), the database layer with its CRUD operations and a Docker setup. The API routes still return placeholder data, and authentication, the RAG and the real mobile screens are not implemented yet.
+> **Current status:** the project is at an early stage. The backend has its data models, the agent (analysis and plan graphs), the database layer with its CRUD operations and a Docker setup. The API works end to end: accounts with token login, analyses and plans, stored in PostgreSQL and written by the agent. The RAG and the real mobile screens are not implemented yet.
 
 ## How it works
 
@@ -73,7 +73,9 @@ sequenceDiagram
     U->>A: Signs up or logs in
     A->>B: AccountCreate / LoginModel
     B->>D: Stores or checks the account
-    B-->>A: AccountOut
+    B-->>A: AccountOut / TokenOut (login token)
+
+    Note over A,B: Every later request carries the token
 
     U->>A: Enters their financial information
     A->>B: AnalysisCreate
@@ -187,7 +189,7 @@ Run commands from `backend/`, because the settings load the root `.env` through 
 | Variable | Purpose |
 | --- | --- |
 | `DB_NAME`, `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD` | PostgreSQL connection |
-| `API_AUTH_KEY` | API authentication |
+| `API_AUTH_KEY` | Secret that signs the login tokens |
 | `LOCALHOST_API` | Local address of the API |
 | `ANTHROPIC_API_KEY` | Access to Claude (optional for now) |
 
@@ -212,6 +214,26 @@ uv run uvicorn main:app --reload
 ```
 
 If your machine already runs its own PostgreSQL on port 5432, set `DB_PORT` in `.env` to another port (for example 5433) so the container's database does not collide with it.
+
+#### API
+
+All routes are under `/api`; the interactive docs at `/docs` list them and let you try them. Register and log in first, then send the token on every other request as `Authorization: Bearer <token>` (in `/docs`, use the **Authorize** button).
+
+| Method and path | What it does |
+| --- | --- |
+| `POST /register` | Create an account |
+| `POST /login` | Get a login token |
+| `GET`, `PATCH`, `DELETE /account` | Read, change or delete your account |
+| `POST /analyses` | Send your financial information and get the diagnosis |
+| `GET /analyses`, `GET /analyses/{id}` | List or read your analyses |
+| `DELETE /analyses/{id}` | Delete an analysis and its plans |
+| `GET /analyses/{id}/plans` | Plans built from one analysis |
+| `POST /plans` | Get a plan for a goal, based on one of your analyses |
+| `GET /plans`, `GET /plans/{id}` | List or read your plans |
+| `PATCH /plans/{id}/status` | Mark a plan pending, in progress or completed |
+| `DELETE /plans/{id}` | Delete a plan |
+
+`POST /analyses` and `POST /plans` wait for the agent, so they take several seconds.
 
 #### Tests
 

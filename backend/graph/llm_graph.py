@@ -169,6 +169,20 @@ plan_graph = plan_builder.compile(name="financial_plan")
 
 
 # ---------------------------------------------------------------------------
+# Entry points for the rest of the backend (the routes call these).
+# ---------------------------------------------------------------------------
+
+def run_analysis(data: AnalysisCreate) -> AnalysisFeedback:
+    """Ask the agent to diagnose a financial snapshot."""
+    return analysis_graph.invoke({"create_analysis": data})["analysis_feedback"]
+
+
+def run_plan(analysis: AnalysisOut, plan: PlanCreate) -> PlanFeedback:
+    """Ask the agent to build a plan for the user's goal, based on a stored analysis."""
+    return plan_graph.invoke({"analysis": analysis, "plan_create": plan})["plan_feedback"]
+
+
+# ---------------------------------------------------------------------------
 # Manual test. Run it from the backend/ folder:
 #
 #     uv run python -m graph.llm_graph
@@ -288,8 +302,7 @@ SAMPLE_PLAN = {
 def invoke_analysis(sample: dict[str, Any] = SAMPLE_ANALYSIS) -> AnalysisOut:
     """Run the analysis graph and return the analysis as the backend would store it."""
     create_analysis = AnalysisCreate.model_validate(sample)
-    result = analysis_graph.invoke({"create_analysis": create_analysis})
-    feedback: AnalysisFeedback = result["analysis_feedback"]
+    feedback = run_analysis(create_analysis)
     # The database will assign these ids; the test fakes them.
     debts = [DebtOut(id=i, **debt.model_dump()) for i, debt in enumerate(create_analysis.debts, start=1)]
     return AnalysisOut(
@@ -307,8 +320,7 @@ def invoke_analysis(sample: dict[str, Any] = SAMPLE_ANALYSIS) -> AnalysisOut:
 
 def invoke_plan(analysis: AnalysisOut, sample: dict[str, Any] = SAMPLE_PLAN) -> PlanFeedback:
     """Run the plan graph for an analysis and return what the agent wrote."""
-    result = plan_graph.invoke({"analysis": analysis, "plan_create": PlanCreate.model_validate(sample)})
-    return result["plan_feedback"]
+    return run_plan(analysis, PlanCreate.model_validate(sample))
 
 
 if __name__ == "__main__":

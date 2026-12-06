@@ -54,9 +54,10 @@ def _account_out(account: Account) -> AccountOut:
 
 
 def create_account(session: Session, data: AccountCreate) -> AccountOut:
+    email = _normalize_email(data.email)
     account = Account(
         full_name=data.full_name,
-        email=_normalize_email(data.email),
+        email=email,
         password_hash=hash_password(data.password.get_secret_value()),
         location=data.location,
     )
@@ -65,7 +66,7 @@ def create_account(session: Session, data: AccountCreate) -> AccountOut:
         session.commit()
     except IntegrityError as error:
         session.rollback()
-        raise EmailAlreadyRegisteredError(account.email) from error
+        raise EmailAlreadyRegisteredError(email) from error
     return _account_out(account)
 
 

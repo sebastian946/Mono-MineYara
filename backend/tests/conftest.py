@@ -17,7 +17,7 @@ for _name, _value in {
     "DB_HOST": "localhost",
     "DB_USERNAME": "test",
     "DB_PASSWORD": "test",
-    "API_AUTH_KEY": "test-key",
+    "API_AUTH_KEY": "test-key-that-is-long-enough-to-sign-tokens",
     "LOCALHOST_API": "http://localhost:8000",
 }.items():
     os.environ.setdefault(_name, _value)
@@ -30,7 +30,7 @@ from sqlalchemy.pool import StaticPool
 
 import db.tables  # noqa: F401  (registers the tables on Base)
 from db import crud
-from db.db import Base
+from db.db import Base, get_session
 from main import app
 from models.models import AccountCreate, AccountOut, AnalysisCreate, AnalysisOut, PlanFeedback
 
@@ -45,16 +45,21 @@ def session():
         engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
-    with sessionmaker(bind=engine, expire_on_commit=False)() as db_session:
+    with sessionmaker(bind=engine)() as db_session:
         yield db_session
     Base.metadata.drop_all(engine)
     engine.dispose()
 
 
 @pytest.fixture
-def client():
-    """HTTP client for the API. It does not run the startup hook, so no database is needed."""
-    return TestClient(app)
+def client(session):
+    """HTTP client for the API, wired to the test database instead of the real one.
+
+    It does not run the app's startup hook, so nothing connects to PostgreSQL.
+    """
+    app.dependency_overrides[get_session] = lambda: session
+    yield TestClient(app)
+    app.dependency_overrides.clear()
 
 
 def make_account(session: Session, email: str = "ana@example.com") -> AccountOut:
