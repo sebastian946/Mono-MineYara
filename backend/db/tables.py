@@ -1,0 +1,104 @@
+"""Database tables (SQLAlchemy). The Pydantic models the API exchanges live in models/models.py."""
+
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import JSON, Date, DateTime, Enum, ForeignKey, Numeric, String, Text, func
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from db.db import Base
+from models.models import AnalysisStatus, GoalType, PlanStatus
+
+# JSONB on PostgreSQL; plain JSON elsewhere so tests can run on SQLite.
+JsonType = JSON().with_variant(JSONB(), "postgresql")
+Money = Numeric(14, 2)
+
+
+class Account(Base):
+    __tablename__ = "accounts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    full_name: Mapped[str] = mapped_column(String(200))
+    email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    location: Mapped[str] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    analyses: Mapped[list["Analysis"]] = relationship(back_populates="account", cascade="all, delete-orphan")
+
+
+class Analysis(Base):
+    __tablename__ = "analyses"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), index=True)
+    monthly_income: Mapped[Decimal] = mapped_column(Money)
+    monthly_expenses: Mapped[Decimal] = mapped_column(Money)
+    monthly_debt_payments: Mapped[Decimal] = mapped_column(Money)
+    description: Mapped[str] = mapped_column(Text)
+    status: Mapped[AnalysisStatus] = mapped_column(Enum(AnalysisStatus, native_enum=False, length=20))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Written by the agent once the analysis is processed.
+    score: Mapped[int | None]
+    summary: Mapped[str | None] = mapped_column(Text)
+    recommendations: Mapped[list[str]] = mapped_column(JsonType, default=list)
+
+    account: Mapped[Account] = relationship(back_populates="analyses")
+    debts: Mapped[list["Debt"]] = relationship(
+        back_populates="analysis", cascade="all, delete-orphan", order_by="Debt.id"
+    )
+    savings: Mapped[list["Saving"]] = relationship(
+        back_populates="analysis", cascade="all, delete-orphan", order_by="Saving.id"
+    )
+    plans: Mapped[list["Plan"]] = relationship(
+        back_populates="analysis", cascade="all, delete-orphan", order_by="Plan.id"
+    )
+
+
+class Debt(Base):
+    __tablename__ = "debts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    analysis_id: Mapped[int] = mapped_column(ForeignKey("analyses.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    amount: Mapped[Decimal] = mapped_column(Money)
+    interest_rate: Mapped[Decimal] = mapped_column(Numeric(8, 4))
+    due_date: Mapped[date] = mapped_column(Date)
+
+    analysis: Mapped[Analysis] = relationship(back_populates="debts")
+
+
+class Saving(Base):
+    __tablename__ = "savings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    analysis_id: Mapped[int] = mapped_column(ForeignKey("analyses.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    amount: Mapped[Decimal] = mapped_column(Money)
+
+    analysis: Mapped[Analysis] = relationship(back_populates="savings")
+
+
+class Plan(Base):
+    __tablename__ = "plans"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    analysis_id: Mapped[int] = mapped_column(ForeignKey("analyses.id", ondelete="CASCADE"), index=True)
+    goal: Mapped[GoalType] = mapped_column(Enum(GoalType, native_enum=False, length=20))
+    target_debt_id: Mapped[int | None] = mapped_column(ForeignKey("debts.id", ondelete="SET NULL"))
+    # Goal details, stored as the JSON form of BuyingInfo / SavingGoal.
+    purchase: Mapped[dict[str, Any] | None] = mapped_column(JsonType)
+    saving_goal: Mapped[dict[str, Any] | None] = mapped_column(JsonType)
+    status: Mapped[PlanStatus] = mapped_column(Enum(PlanStatus, native_enum=False, length=20))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Written by the agent.
+    name: Mapped[str] = mapped_column(String(300))
+    description: Mapped[str] = mapped_column(Text)
+    recommendations: Mapped[list[str]] = mapped_column(JsonType, default=list)
+    steps: Mapped[list[str]] = mapped_column(JsonType, default=list)
+    started_at: Mapped[date | None] = mapped_column(Date)
+    completed_at: Mapped[date | None] = mapped_column(Date)
+
+    analysis: Mapped[Analysis] = relationship(back_populates="plans")

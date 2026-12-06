@@ -58,6 +58,14 @@ class AccountOut(BaseModel):
     location: str
 
 
+class AccountUpdate(BaseModel):
+    """Fields of an account that can be changed; send only the ones to change."""
+
+    full_name: str | None = Field(default=None, min_length=1)
+    password: SecretStr | None = Field(default=None, min_length=8)
+    location: str | None = None
+
+
 class LoginModel(BaseModel):
     email: EmailStr
     password: SecretStr

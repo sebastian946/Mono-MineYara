@@ -2,6 +2,7 @@ import os
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import SecretStr, ValidationError, field_validator, model_validator
+from sqlalchemy import URL
 
 class Setting(BaseSettings):
     model_config = SettingsConfigDict(env_file="../.env", extra="ignore", env_file_encoding="utf-8")
@@ -19,8 +20,21 @@ class Setting(BaseSettings):
     #BD configurations
     DB_NAME: str
     DB_HOST: str
+    DB_PORT: int = 5432
     DB_USERNAME: SecretStr
     DB_PASSWORD: SecretStr
+
+    @property
+    def database_url(self) -> URL:
+        """Connection URL for SQLAlchemy (PostgreSQL through the psycopg driver)."""
+        return URL.create(
+            "postgresql+psycopg",
+            username=self.DB_USERNAME.get_secret_value(),
+            password=self.DB_PASSWORD.get_secret_value() or None,
+            host=self.DB_HOST,
+            port=self.DB_PORT,
+            database=self.DB_NAME,
+        )
 
     #API Process
     API_AUTH_KEY: SecretStr

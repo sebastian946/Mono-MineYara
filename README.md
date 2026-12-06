@@ -9,7 +9,7 @@ Mine Yara is a mobile app with an AI agent that helps people with their personal
 
 In the future, users will be able to upload their bank statements and the agent will tell them what to improve.
 
-> **Current status:** the project is at an early stage. The backend data models, the settings and the base Expo mobile app exist today. The API routes, the database, the agent and the RAG are designed (as described below) but not implemented yet.
+> **Current status:** the project is at an early stage. The backend has its data models, the agent (analysis and plan graphs), the database layer with its CRUD operations and a Docker setup. The API routes still return placeholder data, and authentication, the RAG and the real mobile screens are not implemented yet.
 
 ## How it works
 
@@ -186,12 +186,41 @@ Run commands from `backend/`, because the settings load the root `.env` through 
 
 | Variable | Purpose |
 | --- | --- |
-| `DB_NAME`, `DB_HOST`, `DB_USERNAME`, `DB_PASSWORD` | PostgreSQL connection |
+| `DB_NAME`, `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD` | PostgreSQL connection |
 | `API_AUTH_KEY` | API authentication |
 | `LOCALHOST_API` | Local address of the API |
 | `ANTHROPIC_API_KEY` | Access to Claude (optional for now) |
 
-There is no ASGI server among the dependencies yet, so the API cannot be started for now.
+Copy `.env.example` to `.env` at the repository root and fill it in first.
+
+#### With Docker
+
+From the repository root, this starts the API and a PostgreSQL database with pgvector:
+
+```bash
+docker compose up --build
+```
+
+The API is then at http://localhost:8000 and its interactive docs at http://localhost:8000/docs. The tables are created automatically on startup. `docker compose down` stops everything; add `-v` to also delete the database data.
+
+#### API with uv, database in Docker
+
+```bash
+docker compose up -d db
+cd backend
+uv run uvicorn main:app --reload
+```
+
+If your machine already runs its own PostgreSQL on port 5432, set `DB_PORT` in `.env` to another port (for example 5433) so the container's database does not collide with it.
+
+#### Tests
+
+```bash
+cd backend
+uv run pytest
+```
+
+The tests use an in-memory database and a fake model, so they need neither Docker nor API keys. GitHub Actions runs them on every pull request (`.github/workflows/backend.yml`), also against a real PostgreSQL, and checks that the Docker image builds.
 
 ### Mobile app
 
