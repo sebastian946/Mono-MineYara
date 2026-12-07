@@ -36,6 +36,22 @@ DEBT_LEVEL_LIMITS: list[tuple[Decimal, DebtLevel]] = [
 ]
 
 
+class Currency(str, Enum):
+    """Currencies an analysis can be expressed in (ISO 4217 codes).
+
+    The mobile app lists the same codes in src/lib/format.ts; add a currency in both places.
+    """
+
+    COP = "COP"
+    USD = "USD"
+    EUR = "EUR"
+    MXN = "MXN"
+    ARS = "ARS"
+    CLP = "CLP"
+    PEN = "PEN"
+    BRL = "BRL"
+
+
 class PlanStatus(str, Enum):
     pending = "pending"
     in_progress = "in_progress"
@@ -110,6 +126,8 @@ class AnalysisCreate(BaseModel):
     Sent by the client; the user comes from the authenticated session, not the body.
     """
 
+    # Every amount of the analysis, and of the plans built from it, is in this currency.
+    currency: Currency = Currency.COP
     monthly_income: Decimal = Field(ge=0)
     # Living expenses, excluding debt payments.
     monthly_expenses: Decimal = Field(ge=0)
@@ -231,6 +249,8 @@ class PlanStatusUpdate(BaseModel):
 
 class PlanOut(PlanCreate):
     id: int
+    # The currency of the plan's analysis: a plan never has one of its own.
+    currency: Currency
     status: PlanStatus
     created_at: datetime
     # Written by the agent.

@@ -1,13 +1,15 @@
-import { Platform, StyleSheet, Text, type TextProps } from 'react-native';
+import { StyleSheet, Text, type TextProps } from 'react-native';
 
 import { Fonts, ThemeColor } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 export type ThemedTextProps = TextProps & {
-  type?: 'default' | 'title' | 'small' | 'smallBold' | 'subtitle' | 'link' | 'linkPrimary' | 'code';
+  type?: 'display' | 'title' | 'heading' | 'default' | 'bold' | 'small' | 'smallBold' | 'caption';
   themeColor?: ThemeColor;
 };
 
+// Poppins with the tight negative tracking of the design system. Sizes are left scalable
+// so the user's accessibility text size is respected.
 export function ThemedText({ style, type = 'default', themeColor, ...rest }: ThemedTextProps) {
   const theme = useTheme();
 
@@ -15,43 +17,52 @@ export function ThemedText({ style, type = 'default', themeColor, ...rest }: The
 }
 
 const styles = StyleSheet.create({
-  small: {
-    fontSize: 14,
-    lineHeight: 20,
-    fontWeight: 500,
-  },
-  smallBold: {
-    fontSize: 14,
-    lineHeight: 20,
-    fontWeight: 700,
-  },
-  default: {
-    fontSize: 16,
-    lineHeight: 24,
-    fontWeight: 500,
+  display: {
+    fontFamily: Fonts.semibold,
+    fontSize: 56,
+    lineHeight: 64,
+    letterSpacing: -1.12,
   },
   title: {
-    fontSize: 48,
-    fontWeight: 600,
-    lineHeight: 52,
+    fontFamily: Fonts.semibold,
+    fontSize: 30,
+    lineHeight: 38,
+    letterSpacing: -0.64,
   },
-  subtitle: {
-    fontSize: 32,
-    lineHeight: 44,
-    fontWeight: 600,
+  heading: {
+    fontFamily: Fonts.semibold,
+    fontSize: 20,
+    lineHeight: 27,
+    letterSpacing: -0.4,
   },
-  link: {
-    lineHeight: 30,
+  default: {
+    fontFamily: Fonts.regular,
+    fontSize: 16,
+    lineHeight: 24,
+    letterSpacing: -0.16,
+  },
+  bold: {
+    fontFamily: Fonts.semibold,
+    fontSize: 16,
+    lineHeight: 24,
+    letterSpacing: -0.16,
+  },
+  small: {
+    fontFamily: Fonts.regular,
     fontSize: 14,
+    lineHeight: 20,
+    letterSpacing: -0.21,
   },
-  linkPrimary: {
-    lineHeight: 30,
+  smallBold: {
+    fontFamily: Fonts.medium,
     fontSize: 14,
-    color: '#3c87f7',
+    lineHeight: 20,
+    letterSpacing: -0.21,
   },
-  code: {
-    fontFamily: Fonts.mono,
-    fontWeight: Platform.select({ android: 700 }) ?? 500,
-    fontSize: 12,
+  caption: {
+    fontFamily: Fonts.regular,
+    fontSize: 13,
+    lineHeight: 18,
+    letterSpacing: -0.195,
   },
 });

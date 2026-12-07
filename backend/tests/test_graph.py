@@ -59,6 +59,8 @@ def test_analysis_graph_sends_rules_task_and_user_data(fake_llm, analysis_data):
     assert llm_graph.ANALYSIS_PROMPT in messages[0].content
     sent = user_json(fake_llm)
     assert sent["monthly_income"] == "3000"
+    # The agent is told which currency the amounts are in.
+    assert sent["currency"] == "COP" and '"currency"' in llm_graph.ANALYSIS_PROMPT
     assert [debt["name"] for debt in sent["debts"]] == ["Tarjeta", "Carro"]
 
 

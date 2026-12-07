@@ -9,7 +9,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from db.db import Base
-from models.models import AnalysisStatus, GoalType, PlanStatus
+from models.models import AnalysisStatus, Currency, GoalType, PlanStatus
 
 # JSONB on PostgreSQL; plain JSON elsewhere so tests can run on SQLite.
 JsonType = JSON().with_variant(JSONB(), "postgresql")
@@ -34,6 +34,9 @@ class Analysis(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), index=True)
+    currency: Mapped[Currency] = mapped_column(
+        Enum(Currency, native_enum=False, length=3), default=Currency.COP, server_default=Currency.COP.value
+    )
     monthly_income: Mapped[Decimal] = mapped_column(Money)
     monthly_expenses: Mapped[Decimal] = mapped_column(Money)
     monthly_debt_payments: Mapped[Decimal] = mapped_column(Money)
@@ -102,3 +105,8 @@ class Plan(Base):
     completed_at: Mapped[date | None] = mapped_column(Date)
 
     analysis: Mapped[Analysis] = relationship(back_populates="plans")
+
+    @property
+    def currency(self) -> Currency:
+        """Read by PlanOut: a plan is in the currency of its analysis."""
+        return self.analysis.currency

@@ -78,6 +78,8 @@ def ask_structured[T: BaseModel](schema: type[T], instructions: str, data: str) 
 ANALYSIS_PROMPT = """
     Your task now: analyze the user's financial situation and give feedback on it.
     You will receive the user's financial information in JSON format, which includes their debts and savings.
+    Every amount is in the currency named in "currency" (an ISO 4217 code such as COP or USD). Write amounts
+    in that same currency, judge them by what they are worth in it, and never convert them to another one.
     Provide a clear and actionable feedback to help the user improve their financial situation.
     The analysis should be based on the following information:
         - Monthly cash flow: Compare monthly income with monthly expenses and debt payments to determine if the user has a positive or negative cash flow.
@@ -124,6 +126,8 @@ PLAN_PROMPT = """
         - "analysis": the user's financial information together with its diagnosis (score, debt level,
           monthly balance, deficit, summary and recommendations).
         - "plan_request": the goal the user chose and its details.
+    Every amount, in both parts, is in the currency named in the analysis' "currency" (an ISO 4217 code).
+    Write the plan's amounts in that same currency and never convert them to another one.
     The goal can be:
         - debt: get out of debt. If "target_debt_id" is set, pay off that debt first; otherwise cover all debts.
         - purchase: buy the item in "purchase" at its price within "timeframe_months".
@@ -198,6 +202,7 @@ def run_plan(analysis: AnalysisOut, plan: PlanCreate) -> PlanFeedback:
 
 # Healthy: positive cash flow, some debt, some savings.
 SAMPLE_ANALYSIS = {
+    "currency": "USD",
     "monthly_income": "5000",
     "monthly_expenses": "3000",
     "monthly_debt_payments": "500",

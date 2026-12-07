@@ -143,6 +143,7 @@ def create_analysis(session: Session, user_id: int, data: AnalysisCreate) -> Ana
         raise NotFoundError(f"account {user_id}")
     analysis = Analysis(
         user_id=user_id,
+        currency=data.currency,
         monthly_income=data.monthly_income,
         monthly_expenses=data.monthly_expenses,
         monthly_debt_payments=data.monthly_debt_payments,
