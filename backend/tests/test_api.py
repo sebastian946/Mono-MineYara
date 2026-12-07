@@ -297,3 +297,22 @@ def test_delete_plan(client, auth, plan):
     assert client.delete(f"/api/plans/{plan['id']}", headers=auth).status_code == 204
     assert client.get(f"/api/plans/{plan['id']}", headers=auth).status_code == 404
     assert client.delete(f"/api/plans/{plan['id']}", headers=auth).status_code == 404
+
+
+# --- currency ---------------------------------------------------------------
+
+def test_analysis_and_its_plans_are_in_the_chosen_currency(client, auth):
+    analysis = client.post("/api/analyses", json={**ANALYSIS, "currency": "USD"}, headers=auth).json()
+    assert analysis["currency"] == "USD"
+    plan = client.post("/api/plans", json={"analysis_id": analysis["id"], "goal": "income"}, headers=auth).json()
+    assert plan["currency"] == "USD"
+    assert client.get(f"/api/plans/{plan['id']}", headers=auth).json()["currency"] == "USD"
+
+
+def test_analysis_without_a_currency_uses_the_default(analysis, plan):
+    assert analysis["currency"] == "COP" and plan["currency"] == "COP"
+
+
+def test_create_analysis_rejects_an_unknown_currency(client, auth, agent):
+    assert client.post("/api/analyses", json={**ANALYSIS, "currency": "XXX"}, headers=auth).status_code == 422
+    assert agent.analysis_calls == 0

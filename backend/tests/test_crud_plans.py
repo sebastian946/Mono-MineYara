@@ -4,7 +4,7 @@ from decimal import Decimal
 import pytest
 
 from db import crud
-from models.models import PlanCreate, PlanStatus
+from models.models import Currency, PlanCreate, PlanStatus
 
 
 @pytest.fixture
@@ -100,3 +100,10 @@ def test_delete_plan(session, debt_plan):
 def test_deleting_the_analysis_removes_its_plans(session, analysis, debt_plan):
     crud.delete_analysis(session, analysis.id)
     assert crud.get_plan(session, debt_plan.id) is None
+
+
+def test_plan_takes_the_currency_of_its_analysis(session, account, analysis_data, plan_feedback):
+    in_euros = crud.create_analysis(session, account.id, analysis_data.model_copy(update={"currency": Currency.EUR}))
+    plan = crud.create_plan(session, PlanCreate(analysis_id=in_euros.id, goal="income"), plan_feedback)
+    assert in_euros.currency is Currency.EUR
+    assert crud.get_plan(session, plan.id).currency is Currency.EUR
