@@ -1,0 +1,67 @@
+name: LLM evaluations
+
+# Runs the agent on the golden dataset and has a judge model grade the answers
+# (backend/tests/test_llm.py). Every run makes real, billed calls to Claude, so it only
+# starts when something that shapes the agent's answers changes, or by hand.
+#
+# It needs the repository secret ANTHROPIC_API_KEY. Without it (not configured, or a pull
+# request from a fork, which never receives secrets) the evaluations are skipped with a notice.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/graph/**"
+      - "backend/models/**"
+      - "backend/tests/test_llm.py"
+      - "backend/tests/golden_dataset.json"
+      - ".github/workflows/llm-evals.yml"
+  pull_request:
+    paths:
+      - "backend/graph/**"
+      - "backend/models/**"
+      - "backend/tests/test_llm.py"
+      - "backend/tests/golden_dataset.json"
+      - ".github/workflows/llm-evals.yml"
+  workflow_dispatch:
+
+# A newer push to the same branch cancels the run that is still in progress.
+concurrency:
+  group: llm-evals-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  evals:
+    name: Agent quality on the golden dataset
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      RUN_LLM_EVALS: "1"
+      DEEPEVAL_TELEMETRY_OPT_OUT: "YES"
+    steps:
+      - name: Check for the API key
+        id: key
+        working-directory: .
+        run: |
+          if [ -n "$ANTHROPIC_API_KEY" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::ANTHROPIC_API_KEY is not available to this run, so the LLM evaluations were skipped."
+          fi
+      - uses: actions/checkout@v7
+        if: steps.key.outputs.present == 'true'
+      - uses: astral-sh/setup-uv@v10.4.2
+        if: steps.key.outputs.present == 'true'
+      - name: Install dependencies
+        if: steps.key.outputs.present == 'true'
+        run: uv sync --frozen
+      # A failure can be the agent's quality rather than a code bug: the judge's reason is in the log.
+      - name: Evaluate the agent
+        if: steps.key.outputs.present == 'true'
+        run: uv run pytest tests/test_llm.py -v --tb=short

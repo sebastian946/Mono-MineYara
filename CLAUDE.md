@@ -75,9 +75,10 @@ uv run pytest -k "debt_level"                     # tests whose name matches
 - Tests never touch the real database, Claude or LangSmith. `tests/conftest.py` forces tracing off and supplies placeholder settings, so the suite runs without a `.env`.
 - The `session` fixture gives a clean database per test: SQLite in memory by default, or the database in `TEST_DATABASE_URL`. It drops and recreates every table, so never point `TEST_DATABASE_URL` at the development database.
 - Graph tests replace `llm_graph.get_llm` with a fake model; keep that pattern rather than calling Claude from tests.
+- The one exception is `tests/test_llm.py`: DeepEval quality evaluations. They run the real graphs on the golden dataset (`tests/golden_dataset.json`: the input of each case and what a good answer must say) and a judge model (`JUDGE_MODEL`, Claude Opus) grades each answer against its golden with `GEval`. Add a case by adding an entry to the JSON. They are billed, so they are skipped unless `RUN_LLM_EVALS=1` is set and `ANTHROPIC_API_KEY` exists; the backend workflow never runs them (they have their own, below). A failure here can be the agent's quality, not a code bug: read the judge's reason. DeepEval reads its own keys (`CONFIDENT_API_KEY`) from `backend/.env.local`, which is git-ignored.
 - The `client` fixture overrides `get_session` with the test session and does not run the app's startup hook. API tests replace `llm_graph.run_analysis` / `run_plan` with a fake agent (`tests/test_api.py`).
 
-CI is `.github/workflows/backend.yml` (pull requests, and pushes to `main`, that touch the backend or Docker files): the suite on SQLite, the suite again on a `pgvector/pgvector:pg17` service container, and a Docker image build. The mobile app has no CI yet.
+CI is `.github/workflows/backend.yml` (pull requests, and pushes to `main`, that touch the backend or Docker files): the suite on SQLite, the suite again on a `pgvector/pgvector:pg17` service container, and a Docker image build. A second workflow, `.github/workflows/llm-evals.yml`, runs `tests/test_llm.py` against Claude when the graphs, the models, the golden dataset or that test change (or by hand). It needs the repository secret `ANTHROPIC_API_KEY` and skips itself with a notice when the secret is missing. The mobile app has no CI yet.
 
 No linter is configured.
 

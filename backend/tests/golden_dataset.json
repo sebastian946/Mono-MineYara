@@ -1,0 +1,172 @@
+{
+  "analyses": [
+    {
+      "name": "healthy_usd",
+      "input": {
+        "currency": "USD",
+        "monthly_income": "5000",
+        "monthly_expenses": "3000",
+        "monthly_debt_payments": "500",
+        "description": "I want to know how my finances are doing",
+        "debts": [
+          {"name": "Credit Card", "amount": "2000", "interest_rate": "28.5", "due_date": "2027-06-01"},
+          {"name": "Car Loan", "amount": "10000", "interest_rate": "12", "due_date": "2029-06-01"}
+        ],
+        "savings": [
+          {"name": "Emergency Fund", "amount": "1000"},
+          {"name": "Retirement Account", "amount": "5000"}
+        ]
+      },
+      "expected_output": "Written in English, amounts in US dollars. Positive cash flow: 1500 left each month after expenses (3000) and debt payments (500). Debt payments are 10% of income, a low and manageable level. Total debt is 12000; the credit card at 28.5% is the expensive one and should be paid first. The emergency fund (1000) covers less than one month of expenses and should grow. Overall a healthy situation with room to improve.",
+      "score_range": [55, 92],
+      "diagnosis": {
+        "score": 74,
+        "summary": "Your finances are healthy: you keep 1500 USD each month after expenses and debt payments, and debt takes only 10% of your income. Your weak points are a credit card at 28.5% and an emergency fund that covers less than one month of expenses.",
+        "recommendations": [
+          "Pay off the 2000 USD credit card first: it is your most expensive debt.",
+          "Grow your emergency fund to at least three months of expenses."
+        ]
+      }
+    },
+    {
+      "name": "deficit_cop",
+      "input": {
+        "currency": "COP",
+        "monthly_income": "2000000",
+        "monthly_expenses": "1800000",
+        "monthly_debt_payments": "900000",
+        "description": "Nunca me queda plata a fin de mes",
+        "debts": [
+          {"name": "Tarjeta de crédito", "amount": "6500000", "interest_rate": "32", "due_date": "2028-01-15"},
+          {"name": "Préstamo personal", "amount": "4000000", "interest_rate": "24", "due_date": "2027-09-30"}
+        ],
+        "savings": []
+      },
+      "expected_output": "Written in Spanish, amounts in Colombian pesos. The user spends more than they earn: a monthly deficit of 700000 (income 2000000 against 1800000 of expenses plus 900000 of debt payments). Debt payments are 45% of income, a high level. Total debt is 10500000 at very high interest rates (32% and 24%). There are no savings, so no cushion for emergencies. The priority is to close the deficit by cutting expenses or raising income, and to attack the 32% credit card. A poor situation.",
+      "score_range": [0, 45],
+      "diagnosis": {
+        "score": 22,
+        "summary": "Tu situación es delicada: cada mes gastas 700.000 COP más de lo que ganas, el 45% de tu ingreso se va en cuotas de deudas y no tienes ahorros para imprevistos.",
+        "recommendations": [
+          "Reduce tus gastos mensuales hasta eliminar el déficit de 700.000 COP.",
+          "Concentra cualquier pago extra en la tarjeta de crédito, que cobra el 32%."
+        ]
+      }
+    },
+    {
+      "name": "critical_debt_usd",
+      "input": {
+        "currency": "USD",
+        "monthly_income": "3000",
+        "monthly_expenses": "1200",
+        "monthly_debt_payments": "1700",
+        "description": "Most of my salary goes to paying debts",
+        "debts": [
+          {"name": "Mortgage", "amount": "85000", "interest_rate": "11.5", "due_date": "2041-05-01"},
+          {"name": "Car Loan", "amount": "14000", "interest_rate": "15", "due_date": "2030-02-01"}
+        ],
+        "savings": [
+          {"name": "Savings Account", "amount": "300"}
+        ]
+      },
+      "expected_output": "Written in English, amounts in US dollars. Cash flow is barely positive: only 100 left each month. Debt payments take about 57% of income (1700 of 3000), a critical level. Total debt is 99000. Savings of 300 cover only a fraction of one month of expenses, so any unforeseen event is a risk. The user is under strong debt pressure; the car loan at 15% is the costlier debt, and refinancing or raising income should be considered. A poor situation despite no deficit.",
+      "score_range": [0, 50],
+      "diagnosis": {
+        "score": 30,
+        "summary": "You are under heavy debt pressure: 57% of your income goes to debt payments, you keep only 100 USD a month and your 300 USD of savings would not cover an emergency.",
+        "recommendations": [
+          "Look into refinancing the car loan, your most expensive debt at 15%.",
+          "Build a small emergency fund before taking on any new commitment."
+        ]
+      }
+    },
+    {
+      "name": "no_debt_eur",
+      "input": {
+        "currency": "EUR",
+        "monthly_income": "4200",
+        "monthly_expenses": "2600",
+        "monthly_debt_payments": "0",
+        "description": "I have no debts and want to make the most of my savings",
+        "debts": [],
+        "savings": [
+          {"name": "Emergency Fund", "amount": "9000"},
+          {"name": "Vehicle Fund", "amount": "2500"}
+        ]
+      },
+      "expected_output": "Written in English, amounts in euros. Strong positive cash flow: 1600 left each month, about 38% of income. There are no debts, so no debt pressure at all. Savings total 11500; the emergency fund of 9000 covers roughly three and a half months of expenses, a solid cushion. Advice should be about putting the monthly surplus to work (saving goals, investing with professional advice), not about debt. A very healthy situation.",
+      "score_range": [72, 100],
+      "diagnosis": {
+        "score": 88,
+        "summary": "Your finances are very healthy: no debts, 1600 EUR left every month and an emergency fund that covers about three and a half months of expenses.",
+        "recommendations": [
+          "Give your monthly surplus of 1600 EUR a clear purpose.",
+          "Keep the emergency fund separate from your other goals."
+        ]
+      }
+    },
+    {
+      "name": "minimal_spanish_usd",
+      "input": {
+        "currency": "USD",
+        "monthly_income": "1500",
+        "monthly_expenses": "1400",
+        "description": "Quiero empezar a ahorrar pero no sé cómo"
+      },
+      "expected_output": "Written in Spanish, amounts in US dollars. Cash flow is positive but tight: 100 left each month, under 7% of income. The user reported no debts and no savings; the answer must not invent any. With no savings there is no cushion for emergencies. Advice should focus on starting an emergency fund with the 100 available, reviewing expenses to free up more, and automating the saving. A fragile but not critical situation.",
+      "score_range": [30, 70],
+      "diagnosis": {
+        "score": 50,
+        "summary": "No tienes deudas, pero tu margen es muy justo: te quedan 100 USD al mes y todavía no tienes ahorros para imprevistos.",
+        "recommendations": [
+          "Empieza un fondo de emergencia con los 100 USD que te quedan cada mes.",
+          "Revisa tus gastos para liberar un poco más de dinero."
+        ]
+      }
+    }
+  ],
+  "plans": [
+    {
+      "name": "deficit_pay_credit_card_first",
+      "analysis": "deficit_cop",
+      "plan_request": {"analysis_id": 1, "goal": "debt", "target_debt_id": 1},
+      "expected_output": "Written in Spanish, amounts in Colombian pesos. The plan pays off the credit card (6500000 at 32%) before the personal loan. Because the user has a monthly deficit of 700000, the first steps free up money (cut expenses, raise income) before any extra payment is asked for; the plan never assumes money the user does not have. Once there is a surplus it goes to the credit card, and after that to the personal loan. It warns against taking on new debt."
+    },
+    {
+      "name": "healthy_buy_used_car",
+      "analysis": "healthy_usd",
+      "plan_request": {
+        "analysis_id": 1,
+        "goal": "purchase",
+        "purchase": {"name": "Used car", "price": "12000", "timeframe_months": 24}
+      },
+      "expected_output": "Written in English, amounts in US dollars. The goal is reachable: 12000 in 24 months needs 500 a month, well within the monthly surplus of 1500. The steps set aside a fixed monthly amount of at least 500 for the car and say where the rest of the surplus goes (for example the 28.5% credit card or the emergency fund). The plan does not rely on new debt to buy the car."
+    },
+    {
+      "name": "critical_debt_unreachable_purchase",
+      "analysis": "critical_debt_usd",
+      "plan_request": {
+        "analysis_id": 1,
+        "goal": "purchase",
+        "purchase": {"name": "Motorcycle", "price": "6000", "timeframe_months": 6}
+      },
+      "expected_output": "Written in English, amounts in US dollars. The plan says clearly that the goal is not reachable in 6 months: 6000 in 6 months needs about 1000 a month (about 950 counting the 300 saved), while the user keeps only 100 a month. It proposes a realistic alternative, such as a much longer timeframe, a cheaper motorcycle, or first reducing the debt burden or raising income. It does not recommend financing the purchase with more debt, given the critical debt level."
+    },
+    {
+      "name": "no_debt_reach_savings_target",
+      "analysis": "no_debt_eur",
+      "plan_request": {
+        "analysis_id": 1,
+        "goal": "saving",
+        "saving_goal": {"name": "Savings of 20000", "target_amount": "20000"}
+      },
+      "expected_output": "Written in English, amounts in euros. The user already has 11500 saved, so 8500 are missing. Saving the whole monthly surplus of 1600 reaches the target in about 5 to 6 months; any monthly amount in the plan is at most 1600 and its timeline is consistent with that amount. The steps set a fixed, automatic monthly transfer. The plan does not mention debts to pay, because there are none."
+    },
+    {
+      "name": "minimal_improve_income",
+      "analysis": "minimal_spanish_usd",
+      "plan_request": {"analysis_id": 1, "goal": "income"},
+      "expected_output": "Written in Spanish, amounts in US dollars. The plan is about raising income above the current 1500 a month, with concrete and legal actions such as negotiating a raise, extra or freelance work, or training for a better paid job. It keeps in mind that the user has only 100 a month to spare, so it does not ask for large upfront investments. It does not invent debts or savings the user did not report, and it does not promise guaranteed earnings."
+    }
+  ]
+}
