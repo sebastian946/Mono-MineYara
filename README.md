@@ -115,6 +115,7 @@ erDiagram
     ANALYSIS {
         int id
         int user_id
+        string currency
         decimal monthly_income
         decimal monthly_expenses
         decimal monthly_debt_payments
@@ -144,6 +145,8 @@ erDiagram
 ```
 
 The plan also stores the details of its goal: the purchase (`BuyingInfo`: name and price) or the saving goal (`SavingGoal`: name, amount and optional date). Debts are stored and referenced by `id`; the name is only what the user sees.
+
+Each analysis is in one currency, chosen by the user when they create it (`COP`, `USD`, `EUR`, `MXN`, `ARS`, `CLP`, `PEN` or `BRL`; `COP` when none is sent). Its plans use that same currency, and the agent writes every amount in it without converting.
 
 ### Analysis diagnosis
 
