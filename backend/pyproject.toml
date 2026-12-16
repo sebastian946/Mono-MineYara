@@ -18,11 +18,15 @@ dependencies = [
     "uvicorn[standard]>=0.55.0",
     "pwdlib[argon2]>=0.4.2",
     "pyjwt>=2.15.1",
-    "deepeval>=4.3.7",
+    "alembic>=1.20.1",
+    "pgvector>=0.5.1",
+    "voyageai>=0.6.1",
+    "python-multipart>=0.0.34",
 ]
 
 [dependency-groups]
 dev = [
+    "deepeval>=4.3.7",
     "httpx>=0.29.0",
     "pytest>=9.2.0",
 ]

@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum
-from typing import Self
+from typing import Annotated, Self
 
 from pydantic import BaseModel, EmailStr, Field, SecretStr, computed_field, model_validator
 
@@ -52,6 +52,19 @@ class Currency(str, Enum):
     BRL = "BRL"
 
 
+# Field limits. They keep prompts (billed per token) and rows bounded, and match the column sizes
+# in db/tables.py, so an oversized value is a 422 instead of a database error.
+Name = Annotated[str, Field(min_length=1, max_length=200)]
+LongText = Annotated[str, Field(max_length=2000)]
+# Money columns are Numeric(14, 2): up to 999,999,999,999.99.
+Money = Annotated[Decimal, Field(ge=0, max_digits=14, decimal_places=2)]
+# Yearly interest rate in percent; the column is Numeric(8, 4).
+Rate = Annotated[Decimal, Field(ge=0, le=1000, decimal_places=4)]
+# Argon2 hashing time grows with the password; cap it so a huge one cannot tie up the server.
+Password = Annotated[SecretStr, Field(min_length=8, max_length=128)]
+MAX_ITEMS = 30
+
+
 class PlanStatus(str, Enum):
     pending = "pending"
     in_progress = "in_progress"
@@ -61,10 +74,10 @@ class PlanStatus(str, Enum):
 # API models.
 
 class AccountCreate(BaseModel):
-    full_name: str = Field(min_length=1)
+    full_name: Name
     email: EmailStr
-    password: SecretStr = Field(min_length=8)
-    location: str
+    password: Password
+    location: Annotated[str, Field(max_length=200)]
 
 
 class AccountOut(BaseModel):
@@ -75,16 +88,27 @@ class AccountOut(BaseModel):
 
 
 class AccountUpdate(BaseModel):
-    """Fields of an account that can be changed; send only the ones to change."""
+    """Fields of an account that can be changed; send only the ones to change.
 
-    full_name: str | None = Field(default=None, min_length=1)
-    password: SecretStr | None = Field(default=None, min_length=8)
-    location: str | None = None
+    Changing the password needs the current one too, so a stolen token alone cannot take over
+    the account. A password change signs out every other session (their tokens stop working).
+    """
+
+    full_name: Name | None = None
+    password: Password | None = None
+    current_password: Annotated[SecretStr, Field(max_length=128)] | None = None
+    location: Annotated[str, Field(max_length=200)] | None = None
+
+    @model_validator(mode="after")
+    def check_current_password(self) -> Self:
+        if self.password is not None and self.current_password is None:
+            raise ValueError("current_password is required to change the password")
+        return self
 
 
 class LoginModel(BaseModel):
     email: EmailStr
-    password: SecretStr
+    password: Annotated[SecretStr, Field(max_length=128)]
 
 
 class TokenOut(BaseModel):
@@ -103,9 +127,9 @@ class ResponseModel(BaseModel):
 # Analysis process with llm and agents.
 
 class DebtInfo(BaseModel):
-    name: str
-    amount: Decimal = Field(ge=0)
-    interest_rate: Decimal = Field(ge=0)
+    name: Name
+    amount: Money
+    interest_rate: Rate
     due_date: date
 
 
@@ -116,8 +140,8 @@ class DebtOut(DebtInfo):
 class SavingInfo(BaseModel):
     """Money the user already has saved."""
 
-    name: str
-    amount: Decimal = Field(ge=0)
+    name: Name
+    amount: Money
 
 
 class AnalysisCreate(BaseModel):
@@ -128,13 +152,13 @@ class AnalysisCreate(BaseModel):
 
     # Every amount of the analysis, and of the plans built from it, is in this currency.
     currency: Currency = Currency.COP
-    monthly_income: Decimal = Field(ge=0)
+    monthly_income: Money
     # Living expenses, excluding debt payments.
-    monthly_expenses: Decimal = Field(ge=0)
-    monthly_debt_payments: Decimal = Field(default=Decimal("0"), ge=0)
-    description: str
-    debts: list[DebtInfo] = Field(default_factory=list)
-    savings: list[SavingInfo] = Field(default_factory=list)
+    monthly_expenses: Money
+    monthly_debt_payments: Money = Decimal("0")
+    description: LongText
+    debts: list[DebtInfo] = Field(default_factory=list, max_length=MAX_ITEMS)
+    savings: list[SavingInfo] = Field(default_factory=list, max_length=MAX_ITEMS)
 
 
 class AnalysisFeedback(BaseModel):
@@ -150,7 +174,7 @@ class AnalysisOut(AnalysisCreate):
     user_id: int
     status: AnalysisStatus
     created_at: datetime
-    debts: list[DebtOut] = Field(default_factory=list)
+    debts: list[DebtOut] = Field(default_factory=list, max_length=MAX_ITEMS)
     # Filled in once the analysis is processed; None while it is pending.
     score: int | None = Field(default=None, ge=0, le=100)
     summary: str | None = None
@@ -199,16 +223,16 @@ class AnalysisOut(AnalysisCreate):
 class BuyingInfo(BaseModel):
     """What the user wants to buy (goal = purchase)."""
 
-    name: str
-    price: Decimal = Field(ge=0)
-    timeframe_months: int = Field(gt=0, description="How many months the user wants to save for this purchase.")
+    name: Name
+    price: Money
+    timeframe_months: int = Field(gt=0, le=600, description="How many months the user wants to save for this purchase.")
 
 
 class SavingGoal(BaseModel):
     """What the user wants to save (goal = saving)."""
 
-    name: str
-    target_amount: Decimal = Field(gt=0)
+    name: Name
+    target_amount: Annotated[Money, Field(gt=0)]
     target_date: date | None = None
 
 
@@ -260,3 +284,76 @@ class PlanOut(PlanCreate):
     steps: list[str]
     started_at: date | None = None
     completed_at: date | None = None
+
+
+# Bank statements: the user uploads one and the agent reads it to prefill a new analysis.
+# The file itself is never stored; only the answer goes back to the app.
+
+class StatementCategory(BaseModel):
+    name: str = Field(description="Expense category, e.g. housing, food, transport, subscriptions.")
+    monthly_amount: float = Field(ge=0, allow_inf_nan=False, description="Average spent per month in this category.")
+
+
+class StatementDebtPayment(BaseModel):
+    name: str = Field(description="Who the payment goes to (bank, card, lender), without account numbers.")
+    monthly_amount: float = Field(ge=0, allow_inf_nan=False, description="Average paid per month.")
+
+
+class StatementExtraction(BaseModel):
+    """What the agent reads from a bank statement. Amounts are monthly averages."""
+
+    currency: Currency | None = Field(description="ISO 4217 currency of the statement, or null if unclear.")
+    period_start: date | None = Field(description="First day the statement covers, if shown.")
+    period_end: date | None = Field(description="Last day the statement covers, if shown.")
+    monthly_income: float = Field(ge=0, allow_inf_nan=False, description="Average money received per month (salary, transfers in).")
+    monthly_expenses: float = Field(ge=0, allow_inf_nan=False, description="Average living expenses per month, excluding debt payments.")
+    monthly_debt_payments: float = Field(ge=0, allow_inf_nan=False, description="Average paid per month to loans and credit cards.")
+    expense_categories: list[StatementCategory] = Field(description="Biggest expense categories, largest first.")
+    debt_payments: list[StatementDebtPayment] = Field(description="Recurring payments to loans and cards.")
+    findings: list[str] = Field(description="What the user could improve, most important first.")
+    description: str = Field(description="One or two sentences, in the user's voice, describing their situation.")
+
+
+def _money(value: float) -> Decimal:
+    return Decimal(str(value)).quantize(Decimal("0.01"))
+
+
+class StatementItemOut(BaseModel):
+    name: str
+    monthly_amount: Decimal
+
+
+class StatementOut(BaseModel):
+    """A statement read by the agent, shaped so the app can prefill an AnalysisCreate with it."""
+
+    currency: Currency | None
+    period_start: date | None
+    period_end: date | None
+    monthly_income: Decimal
+    monthly_expenses: Decimal
+    monthly_debt_payments: Decimal
+    expense_categories: list[StatementItemOut]
+    debt_payments: list[StatementItemOut]
+    findings: list[str]
+    description: str
+
+    @classmethod
+    def from_extraction(cls, extraction: StatementExtraction) -> "StatementOut":
+        def items(rows: list[StatementCategory] | list[StatementDebtPayment]) -> list[StatementItemOut]:
+            return [
+                StatementItemOut(name=row.name[:200], monthly_amount=_money(row.monthly_amount))
+                for row in rows[:MAX_ITEMS]
+            ]
+
+        return cls(
+            currency=extraction.currency,
+            period_start=extraction.period_start,
+            period_end=extraction.period_end,
+            monthly_income=_money(extraction.monthly_income),
+            monthly_expenses=_money(extraction.monthly_expenses),
+            monthly_debt_payments=_money(extraction.monthly_debt_payments),
+            expense_categories=items(extraction.expense_categories),
+            debt_payments=items(extraction.debt_payments),
+            findings=extraction.findings,
+            description=extraction.description[:2000],
+        )

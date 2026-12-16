@@ -7,9 +7,9 @@ Mine Yara is a mobile app with an AI agent that helps people with their personal
 - save,
 - improve their income.
 
-In the future, users will be able to upload their bank statements and the agent will tell them what to improve.
+Users can also upload a bank statement (PDF or CSV): the agent reads it, prefills a new analysis with their monthly figures and points out what to improve.
 
-> **Current status:** the project is at an early stage. The backend has its data models, the agent (analysis and plan graphs), the database layer with its CRUD operations and a Docker setup. The API works end to end: accounts with token login, analyses and plans, stored in PostgreSQL and written by the agent. The RAG and the real mobile screens are not implemented yet.
+> **Current status:** the API works end to end (accounts with token login, analyses, plans and bank statements, written by the agent with RAG over a curated knowledge base) and the mobile app covers the whole flow. The backend is ready to deploy on Render (`render.yaml`), with migrations, abuse limits and a production container; the app builds with EAS (`eas.json`).
 
 ## How it works
 
@@ -77,7 +77,15 @@ sequenceDiagram
 
     Note over A,B: Every later request carries the token
 
-    U->>A: Enters their financial information
+    opt Bank statement
+        U->>A: Uploads a PDF or CSV
+        A->>B: file (multipart)
+        B->>G: Reads the statement (nothing is stored)
+        G-->>B: monthly figures and findings
+        B-->>A: StatementOut (prefills the form)
+    end
+
+    U->>A: Enters or reviews their financial information
     A->>B: AnalysisCreate
     B->>D: Stores analysis, debts and savings
     B->>G: Requests the diagnosis
@@ -105,12 +113,25 @@ erDiagram
     ANALYSIS ||--o{ SAVING : "includes"
     ANALYSIS ||--o{ PLAN : "backs"
     DEBT |o--o{ PLAN : "target debt"
+    ACCOUNT ||--o{ AGENT_USAGE : "counts"
 
     ACCOUNT {
         int id
         string full_name
         string email
         string location
+        int token_version
+    }
+    AGENT_USAGE {
+        int user_id
+        string kind
+        datetime created_at
+    }
+    KNOWLEDGE_CHUNK {
+        string source
+        string title
+        string content
+        vector embedding
     }
     ANALYSIS {
         int id
@@ -145,6 +166,8 @@ erDiagram
 ```
 
 The plan also stores the details of its goal: the purchase (`BuyingInfo`: name and price) or the saving goal (`SavingGoal`: name, amount and optional date). Debts are stored and referenced by `id`; the name is only what the user sees.
+
+`AGENT_USAGE` has one row per call to the agent, for the daily limits; it is kept (with `user_id` set to null) when the account is deleted, so deleting and re-registering does not reset the global count. `token_version` goes up when the password changes, which invalidates older login tokens. `KNOWLEDGE_CHUNK` holds the knowledge base (`backend/knowledge/*.md`, one row per `##` section) with its Voyage embedding; it is not tied to any user. Bank statements are never stored.
 
 Each analysis is in one currency, chosen by the user when they create it (`COP`, `USD`, `EUR`, `MXN`, `ARS`, `CLP`, `PEN` or `BRL`; `COP` when none is sent). Its plans use that same currency, and the agent writes every amount in it without converting.
 
@@ -191,12 +214,13 @@ Run commands from `backend/`, because the settings load the root `.env` through 
 
 | Variable | Purpose |
 | --- | --- |
-| `DB_NAME`, `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD` | PostgreSQL connection |
-| `API_AUTH_KEY` | Secret that signs the login tokens |
-| `LOCALHOST_API` | Local address of the API |
-| `ANTHROPIC_API_KEY` | Access to Claude (optional for now) |
+| `DB_NAME`, `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD` | PostgreSQL connection (or a single `DATABASE_URL`, as a PaaS provides) |
+| `API_AUTH_KEY` | Secret that signs the login tokens, at least 32 characters |
+| `ANTHROPIC_API_KEY` | Access to Claude, needed by the agent |
+| `VOYAGE_API_KEY` | Embeddings for RAG (optional: without it the agent answers without the knowledge base) |
+| `ENVIRONMENT` | `development` (default, shows `/docs`) or `production` |
 
-Copy `.env.example` to `.env` at the repository root and fill it in first.
+`.env.example` lists the optional ones too (limits, timeouts, CORS, LangSmith). Copy it to `.env` at the repository root and fill it in first.
 
 #### With Docker
 
@@ -206,15 +230,19 @@ From the repository root, this starts the API and a PostgreSQL database with pgv
 docker compose up --build
 ```
 
-The API is then at http://localhost:8000 and its interactive docs at http://localhost:8000/docs. The tables are created automatically on startup. `docker compose down` stops everything; add `-v` to also delete the database data.
+The API is then at http://localhost:8000 and its interactive docs at http://localhost:8000/docs. On start, the container applies the database migrations and syncs the knowledge base (`backend/start.sh`). `docker compose down` stops everything; add `-v` to also delete the database data.
 
 #### API with uv, database in Docker
 
 ```bash
 docker compose up -d db
 cd backend
+uv run alembic upgrade head      # create or update the tables
+uv run python -m rag.ingest      # load the knowledge base (needs VOYAGE_API_KEY; billed by Voyage)
 uv run uvicorn main:app --reload
 ```
+
+The schema is managed with Alembic (`backend/migrations/`). After changing `db/tables.py`, draft a migration with `uv run alembic revision --autogenerate -m "what changed"`, review it, and commit it. A database created before migrations existed (by the old `create_all` at startup) already has the first revision: run `uv run alembic stamp 0001` once, then `uv run alembic upgrade head`.
 
 If your machine already runs its own PostgreSQL on port 5432, set `DB_PORT` in `.env` to another port (for example 5433) so the container's database does not collide with it.
 
@@ -226,8 +254,10 @@ All routes are under `/api`; the interactive docs at `/docs` list them and let y
 | --- | --- |
 | `POST /register` | Create an account |
 | `POST /login` | Get a login token |
-| `GET`, `PATCH`, `DELETE /account` | Read, change or delete your account |
+| `GET`, `PATCH`, `DELETE /account` | Read, change or delete your account (a new password needs `current_password` and signs out every session) |
+| `POST /statements` | Upload a bank statement (PDF up to 10 MB, or CSV) and get monthly figures to prefill an analysis |
 | `POST /analyses` | Send your financial information and get the diagnosis |
+| `POST /analyses/{id}/retry` | Ask the agent again for an analysis that failed |
 | `GET /analyses`, `GET /analyses/{id}` | List or read your analyses |
 | `DELETE /analyses/{id}` | Delete an analysis and its plans |
 | `GET /analyses/{id}/plans` | Plans built from one analysis |
@@ -236,7 +266,7 @@ All routes are under `/api`; the interactive docs at `/docs` list them and let y
 | `PATCH /plans/{id}/status` | Mark a plan pending, in progress or completed |
 | `DELETE /plans/{id}` | Delete a plan |
 
-`POST /analyses` and `POST /plans` wait for the agent, so they take several seconds.
+`POST /analyses`, `POST /plans` and `POST /statements` wait for the agent, so they take several seconds. Each one counts toward a daily limit per account (`DAILY_AGENT_LIMIT`, 30 by default), because every call is billed; past it the API answers 429. A global daily cap (`GLOBAL_DAILY_AGENT_LIMIT`) bounds the total bill whatever the number of accounts (503 past it), each account runs one agent call at a time, and request bodies are capped before anything reads them (10 MB for statements, 256 KB for JSON). Failed logins are limited per email and per address (5 per 15 minutes per email; a blocked email stays open to addresses that did not fail on it, so nobody can lock its owner out), and sign-ups per address (per /64 block for IPv6).
 
 #### Tests
 
@@ -254,3 +284,26 @@ cd mobile_app/yaraapp
 bun install
 bunx expo start
 ```
+
+## Deployment
+
+### Backend on Render
+
+`render.yaml` describes the whole backend: a PostgreSQL database (pgvector is available on Render) and the API, built from `backend/Dockerfile`. On every start the container applies the migrations, syncs the knowledge base and serves on Render's `$PORT`.
+
+1. Push the repository to GitHub.
+2. In Render: **New > Blueprint**, pick the repository. Render reads `render.yaml`.
+3. Fill in the secrets it asks for: `ANTHROPIC_API_KEY` and `VOYAGE_API_KEY`. `API_AUTH_KEY` is generated by Render and `DATABASE_URL` is wired to the database.
+4. When the deploy finishes, check `https://<service>.onrender.com/health` and `/health/ready` (the latter also checks the database).
+
+Production hides `/docs`. The database only accepts connections from Render services. The plans in `render.yaml` are the smallest paid ones: the free database is deleted after 30 days and the free web service sleeps when idle.
+
+The agent runs inside the request, so one instance with one worker (`WEB_CONCURRENCY=1`) serves several users at once through FastAPI's thread pool. The login and sign-up limits are kept in memory per process; if you scale to several instances, each one counts separately (the daily agent limit is in the database and holds across instances).
+
+### Mobile app with EAS
+
+1. `bunx eas-cli login`, then `bunx eas-cli init` in `mobile_app/yaraapp` to link the project to your Expo account.
+2. Set the API address in `eas.json` (`EXPO_PUBLIC_API_URL` in the `preview` and `production` profiles) to the URL Render gave the API. It must be `https`.
+3. Change `ios.bundleIdentifier` and `android.package` in `app.json` (`com.mineyara.app`) to an identifier you own before the first store build: they cannot change after publishing.
+4. `bunx eas-cli build --profile preview --platform android` builds an APK to try on a phone; `--profile production` builds for the stores, and `bunx eas-cli submit` uploads it.
+

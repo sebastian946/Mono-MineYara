@@ -13,6 +13,7 @@ import { useQuery } from '@/hooks/use-query';
 import { useTheme } from '@/hooks/use-theme';
 import { api, errorMessage } from '@/lib/api';
 import { confirmDestructive } from '@/lib/confirm';
+import { successFeedback } from '@/lib/haptics';
 import { DEBT_LEVEL, formatDate, formatMoney, formatRatio } from '@/lib/format';
 
 export default function AnalysisScreen() {
@@ -20,6 +21,8 @@ export default function AnalysisScreen() {
   const analysisId = Number(id);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const [retryError, setRetryError] = useState<string | null>(null);
 
   const { data, error, loading, refreshing, reload, refresh } = useQuery(
     `analysis-${analysisId}`,
@@ -32,6 +35,13 @@ export default function AnalysisScreen() {
     },
   );
 
+  if (retrying) {
+    return (
+      <Screen centered>
+        <LoadingState message="Yara está analizando tus finanzas otra vez. Puede tardar hasta un minuto; no cierres la app." />
+      </Screen>
+    );
+  }
   if (loading) {
     return (
       <Screen centered>
@@ -49,7 +59,22 @@ export default function AnalysisScreen() {
 
   const { analysis, plans } = data;
   const completed = analysis.status === 'completed' && analysis.score !== null;
+  const failed = analysis.status === 'failed';
   const hasDeficit = Number(analysis.deficit) > 0;
+
+  async function retry() {
+    setRetryError(null);
+    setRetrying(true);
+    try {
+      await api.retryAnalysis(analysisId);
+      successFeedback();
+      reload();
+    } catch (e) {
+      setRetryError(errorMessage(e));
+    } finally {
+      setRetrying(false);
+    }
+  }
 
   async function remove() {
     const confirmed = await confirmDestructive({
@@ -82,11 +107,14 @@ export default function AnalysisScreen() {
             label="Crear un plan con este análisis"
             onPress={() => router.push({ pathname: '/plan/new', params: { analysisId } })}
           />
+        ) : failed ? (
+          <Button label="Pedirle a Yara que lo intente de nuevo" onPress={retry} />
         ) : undefined
       }>
       <ThemedText themeColor="textSecondary">Del {formatDate(analysis.created_at)}</ThemedText>
 
       {error ? <Banner message={error} /> : null}
+      {retryError ? <Banner message={retryError} /> : null}
 
       {completed ? (
         <Card variant="elevated" style={styles.block}>
@@ -102,7 +130,11 @@ export default function AnalysisScreen() {
       ) : (
         <Banner
           color="warning"
-          message="Yara no pudo terminar el diagnóstico de este análisis. Tus números están guardados abajo; crea un análisis nuevo para intentarlo otra vez."
+          message={
+            failed
+              ? 'Yara no pudo terminar el diagnóstico de este análisis. Tus números están guardados abajo; pídele que lo intente de nuevo.'
+              : 'Yara todavía está trabajando en este análisis. Desliza hacia abajo en un momento para ver si ya terminó.'
+          }
         />
       )}
 

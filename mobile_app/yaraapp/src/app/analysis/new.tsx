@@ -1,3 +1,4 @@
+import * as DocumentPicker from 'expo-document-picker';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { BackHandler, Pressable, StyleSheet, View } from 'react-native';
@@ -11,13 +12,18 @@ import { Screen } from '@/components/ui/screen';
 import { AmountField, TextField } from '@/components/ui/text-field';
 import { MinTouchSize, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { api, errorMessage, type AnalysisCreate, type Currency } from '@/lib/api';
+import { api, errorMessage, type AnalysisCreate, type Currency, type Statement } from '@/lib/api';
 import { DEFAULT_CURRENCY, isCurrency, maskDate, parseDate, sanitizeAmount } from '@/lib/format';
 import { successFeedback } from '@/lib/haptics';
 import { loadPreference, savePreference } from '@/lib/preferences';
 
 type DebtDraft = { key: number; name: string; amount: string; rate: string; dueDate: string };
 type SavingDraft = { key: number; name: string; amount: string };
+
+/** "3500000.00" from the API, as the amount fields hold it ("3500000"). */
+function toAmountField(value: string): string {
+  return sanitizeAmount(value).replace(/\.0{1,2}$/, '');
+}
 
 // One question group per step, so the keyboard never hides half of a long form.
 const STEPS = [
@@ -39,6 +45,8 @@ export default function NewAnalysisScreen() {
   const [description, setDescription] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [statement, setStatement] = useState<Statement | null>(null);
   const nextKey = useRef(1);
 
   useEffect(() => {
@@ -56,14 +64,44 @@ export default function NewAnalysisScreen() {
   // Android's back button walks back through the steps instead of discarding the form.
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (submitting) return true;
+      if (submitting || importing) return true;
       if (step === 0) return false;
       setError(null);
       setStep(step - 1);
       return true;
     });
     return () => subscription.remove();
-  }, [step, submitting]);
+  }, [step, submitting, importing]);
+
+  /** Let Yara read a bank statement and fill in the first step with what it finds. */
+  async function importStatement() {
+    const picked = await DocumentPicker.getDocumentAsync({
+      type: ['application/pdf', 'text/csv', 'text/comma-separated-values', 'text/plain'],
+      copyToCacheDirectory: true,
+    });
+    if (picked.canceled || !picked.assets[0]) return;
+    setError(null);
+    setImporting(true);
+    try {
+      const read = await api.readStatement(picked.assets[0], currency);
+      if (read.currency) {
+        currencyTouched.current = true;
+        setCurrency(read.currency);
+      }
+      setIncome(toAmountField(read.monthly_income));
+      setExpenses(toAmountField(read.monthly_expenses));
+      setDebtPayments(read.monthly_debt_payments === '0.00' ? '' : toAmountField(read.monthly_debt_payments));
+      if (!description.trim()) {
+        setDescription(read.description);
+      }
+      setStatement(read);
+      successFeedback();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setImporting(false);
+    }
+  }
 
   function updateDebt(key: number, changes: Partial<DebtDraft>) {
     setDebts((list) => list.map((debt) => (debt.key === key ? { ...debt, ...changes } : debt)));
@@ -130,6 +168,14 @@ export default function NewAnalysisScreen() {
     }
   }
 
+  if (importing) {
+    return (
+      <Screen centered>
+        <LoadingState message="Yara está leyendo tu extracto. Puede tardar hasta un minuto; no cierres la app." />
+      </Screen>
+    );
+  }
+
   if (submitting) {
     return (
       <Screen centered>
@@ -161,6 +207,27 @@ export default function NewAnalysisScreen() {
 
       {step === 0 ? (
         <>
+          {statement ? (
+            <Card variant="pastel" style={styles.item}>
+              <ThemedText type="heading">Yara leyó tu extracto</ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                Llenó tus cifras del mes. Revísalas y corrige lo que no cuadre antes de continuar.
+              </ThemedText>
+              {statement.findings.slice(0, 3).map((finding) => (
+                <ThemedText key={finding} type="small">
+                  • {finding}
+                </ThemedText>
+              ))}
+            </Card>
+          ) : (
+            <Card variant="pastel" style={styles.item}>
+              <ThemedText type="heading">¿Tienes tu extracto bancario?</ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                Súbelo en PDF o CSV y Yara llenará estas cifras por ti. El archivo no se guarda.
+              </ThemedText>
+              <Button label="Importar extracto" variant="secondary" onPress={importStatement} />
+            </Card>
+          )}
           <CurrencyPicker
             value={currency}
             onChange={(next) => {

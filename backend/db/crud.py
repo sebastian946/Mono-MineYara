@@ -10,14 +10,14 @@ Conventions:
   pass the authenticated user's id so nobody can read or change someone else's data.
 """
 
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from db.security import hash_password, verify_password
-from db.tables import Account, Analysis, Debt, Plan, Saving
+from db.security import DUMMY_HASH, hash_password, verify_password
+from db.tables import Account, AgentUsage, Analysis, Debt, Plan, Saving
 from models.models import (
     AccountCreate,
     AccountOut,
@@ -39,6 +39,10 @@ class NotFoundError(Exception):
 
 class EmailAlreadyRegisteredError(Exception):
     """An account with that email already exists."""
+
+
+class InvalidPasswordError(Exception):
+    """The current password sent to authorize a change does not match."""
 
 
 def _normalize_email(email: str) -> str:
@@ -83,21 +87,39 @@ def get_account_by_email(session: Session, email: str) -> AccountOut | None:
 def authenticate_account(session: Session, email: str, password: str) -> AccountOut | None:
     """Return the account when the email and password match; None otherwise. Use it for login."""
     account = session.scalar(select(Account).where(Account.email == _normalize_email(email)))
-    if account is None or not verify_password(password, account.password_hash):
+    if account is None:
+        # Hash anyway, so an unknown email takes as long as a wrong password and cannot be told apart.
+        verify_password(password, DUMMY_HASH)
+        return None
+    if not verify_password(password, account.password_hash):
         return None
     return _account_out(account)
 
 
+def get_token_version(session: Session, account_id: int) -> int | None:
+    """The version login tokens of this account must carry; None when the account does not exist."""
+    return session.scalar(select(Account.token_version).where(Account.id == account_id))
+
+
 def update_account(session: Session, account_id: int, data: AccountUpdate) -> AccountOut:
-    """Change only the fields that were sent."""
+    """Change only the fields that were sent.
+
+    A new password needs the current one (InvalidPasswordError otherwise) and invalidates
+    every login token issued before it.
+    """
     account = session.get(Account, account_id)
     if account is None:
         raise NotFoundError(f"account {account_id}")
     changes = data.model_dump(exclude_unset=True)
-    if "password" in changes:
-        password = changes.pop("password")
-        if password is not None:
-            account.password_hash = hash_password(password.get_secret_value())
+    password = changes.pop("password", None)
+    current_password = changes.pop("current_password", None)
+    if password is not None:
+        if current_password is None or not verify_password(
+            current_password.get_secret_value(), account.password_hash
+        ):
+            raise InvalidPasswordError()
+        account.password_hash = hash_password(password.get_secret_value())
+        account.token_version += 1
     for field, value in changes.items():
         if value is not None:
             setattr(account, field, value)
@@ -189,6 +211,23 @@ def set_analysis_status(
     analysis.status = status
     session.commit()
     return _analysis_out(analysis)
+
+
+def fail_stale_analyses(session: Session, older_than: timedelta) -> int:
+    """Mark as failed the analyses left pending or processing for longer than `older_than`.
+
+    The agent runs inside the request, so an analysis only stays processing when the server
+    stopped mid-call (a deploy or a crash). Returns how many were marked.
+    """
+    cutoff = datetime.now(timezone.utc) - older_than
+    result = session.execute(
+        update(Analysis)
+        .where(Analysis.status.in_([AnalysisStatus.pending, AnalysisStatus.processing]))
+        .where(Analysis.created_at < cutoff)
+        .values(status=AnalysisStatus.failed)
+    )
+    session.commit()
+    return result.rowcount or 0
 
 
 def delete_analysis(session: Session, analysis_id: int, user_id: int | None = None) -> bool:
@@ -294,3 +333,22 @@ def delete_plan(session: Session, plan_id: int, user_id: int | None = None) -> b
     session.delete(plan)
     session.commit()
     return True
+
+
+# ---------------------------------------------------------------------------
+# Agent usage (daily limit)
+# ---------------------------------------------------------------------------
+
+def record_agent_usage(session: Session, user_id: int, kind: str) -> None:
+    """Count one call to the agent for the account. Failed calls count too: they are billed."""
+    session.add(AgentUsage(user_id=user_id, kind=kind))
+    session.commit()
+
+
+def count_agent_usage(session: Session, user_id: int | None, window: timedelta = timedelta(days=1)) -> int:
+    """How many agent calls the account made within the last `window`; every account's when user_id is None."""
+    since = datetime.now(timezone.utc) - window
+    query = select(func.count()).select_from(AgentUsage).where(AgentUsage.created_at >= since)
+    if user_id is not None:
+        query = query.where(AgentUsage.user_id == user_id)
+    return session.scalar(query) or 0

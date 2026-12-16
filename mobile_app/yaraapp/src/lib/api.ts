@@ -4,6 +4,8 @@
  */
 
 import Constants from 'expo-constants';
+import { fetch as expoFetch } from 'expo/fetch';
+import { File } from 'expo-file-system';
 
 export type GoalType = 'debt' | 'purchase' | 'income' | 'saving';
 export type AnalysisStatus = 'pending' | 'processing' | 'completed' | 'failed';
@@ -26,7 +28,10 @@ export type AccountCreate = {
   location: string;
 };
 
-export type AccountUpdate = Partial<Pick<AccountCreate, 'full_name' | 'password' | 'location'>>;
+/** A new `password` needs `current_password`, and signs out every session (log in again). */
+export type AccountUpdate = Partial<Pick<AccountCreate, 'full_name' | 'password' | 'location'>> & {
+  current_password?: string;
+};
 
 export type DebtInfo = {
   name: string;
@@ -91,6 +96,25 @@ export type Plan = PlanCreate & {
   completed_at: string | null;
 };
 
+export type StatementItem = { name: string; monthly_amount: string };
+
+/** A bank statement read by Yara: monthly figures to prefill a new analysis. Nothing is stored. */
+export type Statement = {
+  currency: Currency | null;
+  period_start: string | null;
+  period_end: string | null;
+  monthly_income: string;
+  monthly_expenses: string;
+  monthly_debt_payments: string;
+  expense_categories: StatementItem[];
+  debt_payments: StatementItem[];
+  findings: string[];
+  description: string;
+};
+
+/** A file picked on the phone (expo-document-picker asset). */
+export type PickedFile = { uri: string; name: string };
+
 /**
  * Where the API lives. `EXPO_PUBLIC_API_URL` wins when set. Otherwise, in development, the
  * phone already knows the computer's address because it loaded the app from it, so the API
@@ -135,17 +159,27 @@ export function setUnauthorizedHandler(handler: (() => void) | null) {
 }
 
 const DEFAULT_TIMEOUT_MS = 15_000;
-// Creating an analysis or a plan waits for the AI agent inside the request.
-const AGENT_TIMEOUT_MS = 120_000;
+// Creating an analysis or a plan, or reading a statement, waits for the AI agent inside the
+// request. Keep it above the backend's LLM_TIMEOUT_SECONDS x (LLM_MAX_RETRIES + 1).
+const AGENT_TIMEOUT_MS = 180_000;
 
 const MESSAGES_BY_STATUS: Record<number, string> = {
   404: 'No encontramos lo que buscabas. Puede que ya no exista.',
   422: 'Revisa los datos: hay algún campo con un valor que no es válido.',
+  429: 'Hiciste muchas solicitudes seguidas. Espera un momento e inténtalo de nuevo.',
+  413: 'Lo que enviaste es demasiado grande.',
   502: 'Yara no pudo responder en este momento. Inténtalo de nuevo en unos minutos.',
+  503: 'Yara está muy ocupada en este momento. Inténtalo de nuevo en unos minutos.',
+};
+
+// Calls that run the agent count toward a daily limit per account, and only one runs at a time.
+const AGENT_MESSAGES: Record<number, string> = {
+  429: 'Yara ya está atendiendo otra consulta tuya, o llegaste al límite diario. Espera un momento e inténtalo de nuevo.',
 };
 
 type RequestOptions = {
   method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  /** JSON-serializable data, or FormData for a file upload. */
   body?: unknown;
   auth?: boolean;
   timeoutMs?: number;
@@ -156,8 +190,9 @@ type RequestOptions = {
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { method = 'GET', body, auth = true, timeoutMs = DEFAULT_TIMEOUT_MS, messages } = options;
 
+  const isUpload = body instanceof FormData;
   const headers: Record<string, string> = { Accept: 'application/json' };
-  if (body !== undefined) {
+  if (body !== undefined && !isUpload) {
     headers['Content-Type'] = 'application/json';
   }
   if (auth && authToken) {
@@ -166,14 +201,18 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
-  let response: Response;
+  let response: { ok: boolean; status: number; json: () => Promise<unknown> };
   try {
-    response = await fetch(`${API_URL}${path}`, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: controller.signal,
-    });
+    // Uploads go through expo/fetch, which sends expo-file-system Files as multipart parts
+    // (it sets the multipart Content-Type with its boundary itself).
+    response = isUpload
+      ? await expoFetch(`${API_URL}${path}`, { method, headers, body, signal: controller.signal })
+      : await fetch(`${API_URL}${path}`, {
+          method,
+          headers,
+          body: body === undefined ? undefined : JSON.stringify(body),
+          signal: controller.signal,
+        });
   } catch {
     throw new ApiError(
       controller.signal.aborted
@@ -208,6 +247,7 @@ export const api = {
       auth: false,
       messages: {
         409: 'Ya existe una cuenta con ese correo. Inicia sesión.',
+        429: 'Se crearon muchas cuentas desde esta red. Inténtalo más tarde.',
         422: 'Revisa los datos: el correo debe ser válido y la contraseña de al menos 8 caracteres.',
       },
     }),
@@ -220,18 +260,35 @@ export const api = {
       messages: {
         401: 'Correo o contraseña incorrectos.',
         422: 'Escribe un correo válido.',
+        429: 'Demasiados intentos fallidos. Espera unos minutos e inténtalo de nuevo.',
       },
     }),
 
   getAccount: () => request<Account>('/api/account'),
   updateAccount: (changes: AccountUpdate) =>
-    request<Account>('/api/account', { method: 'PATCH', body: changes }),
+    request<Account>('/api/account', {
+      method: 'PATCH',
+      body: changes,
+      messages: { 403: 'Tu contraseña actual no es correcta.' },
+    }),
   deleteAccount: () => request<void>('/api/account', { method: 'DELETE' }),
 
   listAnalyses: () => request<Analysis[]>('/api/analyses'),
   getAnalysis: (id: number) => request<Analysis>(`/api/analyses/${id}`),
   createAnalysis: (data: AnalysisCreate) =>
-    request<Analysis>('/api/analyses', { method: 'POST', body: data, timeoutMs: AGENT_TIMEOUT_MS }),
+    request<Analysis>('/api/analyses', {
+      method: 'POST',
+      body: data,
+      timeoutMs: AGENT_TIMEOUT_MS,
+      messages: AGENT_MESSAGES,
+    }),
+  /** Ask Yara again for an analysis whose status is `failed`. */
+  retryAnalysis: (id: number) =>
+    request<Analysis>(`/api/analyses/${id}/retry`, {
+      method: 'POST',
+      timeoutMs: AGENT_TIMEOUT_MS,
+      messages: { ...AGENT_MESSAGES, 409: 'Este análisis ya no está fallido; recarga la pantalla.' },
+    }),
   deleteAnalysis: (id: number) => request<void>(`/api/analyses/${id}`, { method: 'DELETE' }),
   listAnalysisPlans: (id: number) => request<Plan[]>(`/api/analyses/${id}/plans`),
 
@@ -242,9 +299,32 @@ export const api = {
       method: 'POST',
       body: data,
       timeoutMs: AGENT_TIMEOUT_MS,
-      messages: { 409: 'Ese análisis no está completo, así que todavía no admite planes.' },
+      messages: {
+        ...AGENT_MESSAGES,
+        409: 'Ese análisis no está completo, así que todavía no admite planes.',
+      },
     }),
   updatePlanStatus: (id: number, status: PlanStatus) =>
     request<Plan>(`/api/plans/${id}/status`, { method: 'PATCH', body: { status } }),
   deletePlan: (id: number) => request<void>(`/api/plans/${id}`, { method: 'DELETE' }),
+
+  /** Upload a bank statement (PDF or CSV) for Yara to read. `currency` is only a hint. */
+  readStatement: (file: PickedFile, currency?: Currency) => {
+    const form = new FormData();
+    form.append('file', new File(file.uri));
+    if (currency) {
+      form.append('currency', currency);
+    }
+    return request<Statement>('/api/statements', {
+      method: 'POST',
+      body: form,
+      timeoutMs: AGENT_TIMEOUT_MS,
+      messages: {
+        ...AGENT_MESSAGES,
+        413: 'El archivo es muy grande: un PDF puede pesar hasta 10 MB y un CSV hasta 300 KB.',
+        415: 'Sube tu extracto en PDF o en CSV.',
+        422: 'El archivo está vacío.',
+      },
+    });
+  },
 };

@@ -1,0 +1,51 @@
+# Render Blueprint: the API and its PostgreSQL database (pgvector is available on Render Postgres).
+# Deploy: Render dashboard > New > Blueprint > pick this repository. Render asks for the values
+# marked sync: false. See README.md, "Despliegue".
+databases:
+  - name: mineyara-db
+    databaseName: mineyara
+    user: mineyara
+    region: virginia
+    # Smallest paid plan. The free plan deletes the database after 30 days: not for real users.
+    plan: 0.1c-256mb
+    ipAllowList: []   # only reachable from Render services, never from the internet
+
+services:
+  - type: web
+    name: mineyara-api
+    runtime: docker
+    region: virginia
+    # 0.5 CPU, 512 MB: enough for one worker. The free plan sleeps when idle (slow first request).
+    plan: 0.5c-512mb
+    # dockerfilePath and dockerContext are relative to rootDir; buildFilter paths to the repo root.
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true
+    buildFilter:
+      paths:
+        - backend/**
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: mineyara-db
+          property: connectionString
+      # Random 256-bit secret, generated once by Render. Changing it signs every user out.
+      - key: API_AUTH_KEY
+        generateValue: true
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: VOYAGE_API_KEY
+        sync: false
+      - key: DAILY_AGENT_LIMIT
+        value: "30"
+      # Ceiling on agent calls per day across all accounts: caps the Anthropic/Voyage bill.
+      - key: GLOBAL_DAILY_AGENT_LIMIT
+        value: "1000"
+      - key: WEB_CONCURRENCY
+        value: "1"
+      - key: LANGSMITH_TRACING
+        value: "false"

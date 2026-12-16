@@ -92,3 +92,26 @@ def test_unexpected_model_answer_is_an_error(monkeypatch, analysis_data):
     monkeypatch.setattr(llm_graph, "get_llm", lambda: FakeLLM(wrong_answer=True))
     with pytest.raises(TypeError):
         llm_graph.analysis_graph.invoke({"create_analysis": analysis_data})
+
+
+def test_statement_graph_attaches_the_pdf(monkeypatch):
+    from models.models import StatementExtraction
+
+    extraction = StatementExtraction(
+        currency=None, period_start=None, period_end=None, monthly_income=1, monthly_expenses=1,
+        monthly_debt_payments=0, expense_categories=[], debt_payments=[], findings=[], description="d",
+    )
+    fake = FakeLLM()
+    ANSWERS[StatementExtraction] = extraction
+    monkeypatch.setattr(llm_graph, "get_llm", lambda: fake)
+
+    assert llm_graph.run_statement(b"%PDF-1.7 x", "pdf", "COP") == extraction
+    schema, _, messages = fake.calls[-1]
+    assert schema is StatementExtraction and llm_graph.STATEMENT_PROMPT in messages[0].content
+    document, text_block = messages[1].content
+    assert document["type"] == "document" and document["source"]["media_type"] == "application/pdf"
+    assert text_block["text"].startswith("<user_input>") and "COP" in text_block["text"]
+
+    llm_graph.run_statement("fecha,valor\n2026-11-01,100\n".encode(), "csv")
+    content = fake.calls[-1][2][1].content
+    assert isinstance(content, str) and "2026-11-01,100" in content
