@@ -4,7 +4,8 @@
 #   docker compose up -d db        start only the database, to run the API with uv
 #   docker compose down            stop; add -v to also delete the database data
 #
-# Values come from the .env file next to this file (see .env.example).
+# Values come from the .env file next to this file (see .env.example). The API container
+# applies the migrations and syncs the knowledge base on start (backend/start.sh).
 
 services:
   db:

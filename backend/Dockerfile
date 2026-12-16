@@ -1,8 +1,10 @@
-# Image for the Mine Yara API. Build it through docker compose from the repository root.
+# Image for the Mine Yara API. Locally: docker compose from the repository root.
+# On a PaaS: build from backend/ (see render.yaml); start.sh migrates and serves on $PORT.
 FROM python:3.13-slim
 
-# uv installs the dependencies exactly as pinned in uv.lock.
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /bin/uv
+# uv installs the dependencies exactly as pinned in uv.lock. The version is pinned so a new
+# uv release cannot change a build.
+COPY --from=ghcr.io/astral-sh/uv:0.11.12 /uv /bin/uv
 
 WORKDIR /app
 
@@ -17,10 +19,13 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY . .
 
 # Do not run the server as root.
-RUN useradd --create-home appuser
+RUN useradd --create-home appuser && chmod +x start.sh
 USER appuser
 
 ENV PATH="/app/.venv/bin:$PATH"
 EXPOSE 8000
 
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+    CMD python -c "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"PORT\", \"8000\")}/health', timeout=4)"
+
+CMD ["./start.sh"]

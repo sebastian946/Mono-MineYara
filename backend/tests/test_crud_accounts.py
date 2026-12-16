@@ -50,9 +50,27 @@ def test_update_account_changes_only_what_was_sent(session, account):
 
 
 def test_update_account_password(session, account):
-    crud.update_account(session, account.id, AccountUpdate(password="nuevaclave1"))
+    assert crud.get_token_version(session, account.id) == 0
+    crud.update_account(session, account.id, AccountUpdate(password="nuevaclave1", current_password="secreta123"))
     assert crud.authenticate_account(session, account.email, "nuevaclave1") is not None
     assert crud.authenticate_account(session, account.email, "secreta123") is None
+    # Older login tokens stop working.
+    assert crud.get_token_version(session, account.id) == 1
+
+
+def test_update_account_password_with_a_wrong_current_one(session, account):
+    with pytest.raises(crud.InvalidPasswordError):
+        crud.update_account(session, account.id, AccountUpdate(password="nuevaclave1", current_password="mala-clave"))
+    assert crud.authenticate_account(session, account.email, "secreta123") is not None
+    assert crud.get_token_version(session, account.id) == 0
+
+
+def test_agent_usage_is_counted_per_account(session, account, other_account):
+    crud.record_agent_usage(session, account.id, "analysis")
+    crud.record_agent_usage(session, account.id, "plan")
+    crud.record_agent_usage(session, other_account.id, "statement")
+    assert crud.count_agent_usage(session, account.id) == 2
+    assert crud.count_agent_usage(session, other_account.id) == 1
 
 
 def test_update_missing_account(session):

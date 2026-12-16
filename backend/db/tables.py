@@ -4,6 +4,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import JSON, Date, DateTime, Enum, ForeignKey, Numeric, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -14,6 +15,8 @@ from models.models import AnalysisStatus, Currency, GoalType, PlanStatus
 # JSONB on PostgreSQL; plain JSON elsewhere so tests can run on SQLite.
 JsonType = JSON().with_variant(JSONB(), "postgresql")
 Money = Numeric(14, 2)
+# Size of the Voyage embeddings (voyage-4 default). Changing it needs a migration and a re-ingest.
+EMBEDDING_DIMENSIONS = 1024
 
 
 class Account(Base):
@@ -23,6 +26,8 @@ class Account(Base):
     full_name: Mapped[str] = mapped_column(String(200))
     email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))
+    # Carried in every login token; raising it (on a password change) invalidates the older tokens.
+    token_version: Mapped[int] = mapped_column(default=0, server_default="0")
     location: Mapped[str] = mapped_column(String(200))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -110,3 +115,33 @@ class Plan(Base):
     def currency(self) -> Currency:
         """Read by PlanOut: a plan is in the currency of its analysis."""
         return self.analysis.currency
+
+
+class AgentUsage(Base):
+    """One row per call to the agent (analysis, plan or statement), to enforce the daily limit.
+
+    Kept in the database rather than in memory so the limit holds across server instances.
+    """
+
+    __tablename__ = "agent_usage"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # Kept (set to NULL) when the account is deleted, so the global daily limit still counts its calls.
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("accounts.id", ondelete="SET NULL"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+
+class KnowledgeChunk(Base):
+    """A fragment of the knowledge base (backend/knowledge/*.md) with its embedding, for RAG."""
+
+    __tablename__ = "knowledge_chunks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # File the fragment comes from, relative to backend/knowledge/.
+    source: Mapped[str] = mapped_column(String(200), index=True)
+    title: Mapped[str] = mapped_column(String(300))
+    content: Mapped[str] = mapped_column(Text)
+    # sha256 of title + content: unchanged fragments are not embedded again.
+    content_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIMENSIONS))

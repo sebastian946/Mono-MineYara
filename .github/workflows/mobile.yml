@@ -1,0 +1,42 @@
+name: Mobile app
+
+# Runs on pull requests, and pushes to main, that touch the mobile app.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "mobile_app/**"
+      - ".github/workflows/mobile.yml"
+  pull_request:
+    paths:
+      - "mobile_app/**"
+      - ".github/workflows/mobile.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Lint, typecheck and Expo doctor
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile_app/yaraapp
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Lint
+        run: bunx expo lint
+      - name: Typecheck
+        run: bunx tsc --noEmit
+      - name: Expo doctor
+        run: bunx expo-doctor

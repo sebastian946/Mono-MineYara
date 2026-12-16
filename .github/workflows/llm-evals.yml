@@ -11,6 +11,8 @@ on:
     branches: [main]
     paths:
       - "backend/graph/**"
+      - "backend/rag/**"
+      - "backend/knowledge/**"
       - "backend/models/**"
       - "backend/tests/test_llm.py"
       - "backend/tests/golden_dataset.json"
@@ -18,6 +20,8 @@ on:
   pull_request:
     paths:
       - "backend/graph/**"
+      - "backend/rag/**"
+      - "backend/knowledge/**"
       - "backend/models/**"
       - "backend/tests/test_llm.py"
       - "backend/tests/golden_dataset.json"

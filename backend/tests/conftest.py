@@ -12,19 +12,20 @@ import os
 # Real environment variables win over the .env file: tracing is forced off and the
 # required settings get placeholder values when no .env exists (as in CI).
 os.environ["LANGSMITH_TRACING"] = "false"
+# RAG off: the agent never calls Voyage from tests.
+os.environ["VOYAGE_API_KEY"] = ""
 for _name, _value in {
     "DB_NAME": "test",
     "DB_HOST": "localhost",
     "DB_USERNAME": "test",
     "DB_PASSWORD": "test",
     "API_AUTH_KEY": "test-key-that-is-long-enough-to-sign-tokens",
-    "LOCALHOST_API": "http://localhost:8000",
 }.items():
     os.environ.setdefault(_name, _value)
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -32,6 +33,7 @@ import db.tables  # noqa: F401  (registers the tables on Base)
 from db import crud
 from db.db import Base, get_session
 from main import app
+from routes import limits
 from models.models import AccountCreate, AccountOut, AnalysisCreate, AnalysisOut, PlanFeedback
 
 
@@ -41,6 +43,9 @@ def session():
     url = os.environ.get("TEST_DATABASE_URL")
     if url:
         engine = create_engine(url)
+        # knowledge_chunks has a pgvector column; the migrations create the extension in real databases.
+        with engine.begin() as connection:
+            connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
     else:
         engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.drop_all(engine)
@@ -49,6 +54,13 @@ def session():
         yield db_session
     Base.metadata.drop_all(engine)
     engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+def reset_limits():
+    """The login and register limits live in memory: start every test with none used."""
+    for limiter in (limits.login_failures, limits.login_failures_by_ip, limits.registrations):
+        limiter.clear()
 
 
 @pytest.fixture

@@ -1,4 +1,4 @@
-"""Database connection: engine, sessions and table creation.
+"""Database connection: engine and sessions. The schema is managed by the migrations in migrations/.
 
 Routes get a session with `Depends(get_session)` and pass it to the functions in db/crud.py.
 The session is synchronous, so declare those routes with `def`, not `async def`: FastAPI then
@@ -35,10 +35,3 @@ def get_session() -> Iterator[Session]:
     """FastAPI dependency: one session per request, closed when the request ends."""
     with get_session_factory()() as session:
         yield session
-
-
-def init_db() -> None:
-    """Create the tables that do not exist yet. Existing tables are left untouched."""
-    import db.tables  # noqa: F401  (importing registers the tables on Base)
-
-    Base.metadata.create_all(get_engine())

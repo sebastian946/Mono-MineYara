@@ -26,10 +26,12 @@ bearer_scheme = HTTPBearer(auto_error=False)
 SessionDep = Annotated[Session, Depends(get_session)]
 
 
-def create_access_token(account_id: int) -> str:
+def create_access_token(account_id: int, token_version: int) -> str:
     now = datetime.now(timezone.utc)
     payload = {
         "sub": str(account_id),
+        # Must match the account's token_version; a password change raises it.
+        "ver": token_version,
         "iat": now,
         "exp": now + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
     }
@@ -49,14 +51,20 @@ def get_current_account(
         raise unauthorized
     try:
         payload = jwt.decode(
-            credentials.credentials, settings.API_AUTH_KEY.get_secret_value(), algorithms=[ALGORITHM]
+            credentials.credentials,
+            settings.API_AUTH_KEY.get_secret_value(),
+            algorithms=[ALGORITHM],
+            options={"require": ["exp", "iat", "sub", "ver"]},
         )
         account_id = int(payload["sub"])
-    except (jwt.InvalidTokenError, KeyError, ValueError):
+        token_version = int(payload["ver"])
+    except (jwt.InvalidTokenError, KeyError, ValueError, TypeError):
         raise unauthorized from None
+    if crud.get_token_version(session, account_id) != token_version:
+        # The account was deleted, or its password changed after this token was issued.
+        raise unauthorized
     account = crud.get_account(session, account_id)
     if account is None:
-        # The token is valid but the account was deleted.
         raise unauthorized
     return account
 

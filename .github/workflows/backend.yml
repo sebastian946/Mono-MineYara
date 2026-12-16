@@ -8,12 +8,14 @@ on:
       - "backend/**"
       - "docker/**"
       - "docker-compose.yml"
+      - "render.yaml"
       - ".github/workflows/backend.yml"
   pull_request:
     paths:
       - "backend/**"
       - "docker/**"
       - "docker-compose.yml"
+      - "render.yaml"
       - ".github/workflows/backend.yml"
   workflow_dispatch:
 
