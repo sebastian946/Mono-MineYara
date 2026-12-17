@@ -302,8 +302,11 @@ The agent runs inside the request, so one instance with one worker (`WEB_CONCURR
 
 ### Mobile app with EAS
 
+The app shows AdMob banners, which use native code: it no longer opens in Expo Go. For development, install a development build once (`bunx eas-cli build --profile development --platform android`, or `bunx expo run:android` with Android Studio) and then use `bunx expo start` as usual. Development always shows Google's test ads.
+
 1. `bunx eas-cli login`, then `bunx eas-cli init` in `mobile_app/yaraapp` to link the project to your Expo account.
 2. Set the API address in `eas.json` (`EXPO_PUBLIC_API_URL` in the `preview` and `production` profiles) to the URL Render gave the API. It must be `https`.
 3. Change `ios.bundleIdentifier` and `android.package` in `app.json` (`com.mineyara.app`) to an identifier you own before the first store build: they cannot change after publishing.
-4. `bunx eas-cli build --profile preview --platform android` builds an APK to try on a phone; `--profile production` builds for the stores, and `bunx eas-cli submit` uploads it.
+4. Create the app in AdMob (one per platform) and a banner ad unit for each, then fill `ADMOB_ANDROID_APP_ID`, `ADMOB_IOS_APP_ID`, `EXPO_PUBLIC_ADMOB_BANNER_ANDROID` and `EXPO_PUBLIC_ADMOB_BANNER_IOS` in the `production` profile of `eas.json`. A production build fails without them, on purpose. In AdMob, set up the GDPR and IDFA (iOS tracking) messages under Privacy & messaging, and block ad categories that do not belong in a personal-finance app (high-interest loans, gambling, get-rich-quick schemes).
+5. `bunx eas-cli build --profile preview --platform android` builds an APK to try on a phone; `--profile production` builds for the stores, and `bunx eas-cli submit` uploads it.
 

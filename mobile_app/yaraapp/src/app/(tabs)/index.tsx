@@ -5,6 +5,7 @@ import Animated, { FadeInDown } from 'react-native-reanimated';
 
 import { PlanCard } from '@/components/cards';
 import { ScoreGauge } from '@/components/score-gauge';
+import { AdBanner } from '@/components/ad-banner';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
 import {
@@ -166,6 +167,7 @@ export default function HomeScreen() {
           }
         />
       )}
+      <AdBanner />
     </Screen>
   );
 }
