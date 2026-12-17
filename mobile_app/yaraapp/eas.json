@@ -4,19 +4,32 @@
     "appVersionSource": "remote"
   },
   "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "env": {
+        "APP_VARIANT": "development"
+      }
+    },
     "preview": {
       "distribution": "internal",
       "android": {
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://mineyara-api.onrender.com"
+        "EXPO_PUBLIC_API_URL": "https://mineyara-api.onrender.com",
+        "APP_VARIANT": "preview"
       }
     },
     "production": {
       "autoIncrement": true,
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://mineyara-api.onrender.com"
+        "EXPO_PUBLIC_API_URL": "https://mineyara-api.onrender.com",
+        "APP_VARIANT": "production",
+        "ADMOB_ANDROID_APP_ID": "",
+        "ADMOB_IOS_APP_ID": "",
+        "EXPO_PUBLIC_ADMOB_BANNER_ANDROID": "",
+        "EXPO_PUBLIC_ADMOB_BANNER_IOS": ""
       }
     }
   },

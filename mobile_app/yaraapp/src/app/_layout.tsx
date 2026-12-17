@@ -15,6 +15,7 @@ import { AppearanceProvider, useAppearance } from '@/context/appearance';
 import { SessionProvider, useSession } from '@/context/session';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
+import { startAds } from '@/lib/ads';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -49,6 +50,8 @@ function RootNavigator() {
   useEffect(() => {
     if (ready) {
       void SplashScreen.hideAsync();
+      // After the splash, so the consent form (when one is required) shows over the app.
+      startAds();
     }
   }, [ready]);
 

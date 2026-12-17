@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { FlatList, RefreshControl, StyleSheet, View } from 'react-native';
 
 import { AnalysisCard } from '@/components/cards';
+import { AdBanner } from '@/components/ad-banner';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { FloatingButton } from '@/components/ui/button';
@@ -44,6 +45,7 @@ export default function AnalysesScreen() {
             {data && error ? <Banner message={error} /> : null}
           </View>
         }
+        ListFooterComponent={data && data.length > 0 ? <AdBanner /> : undefined}
         ListEmptyComponent={
           loading ? (
             <LoadingState />
