@@ -312,3 +312,7 @@ The app shows AdMob banners, which use native code: it no longer opens in Expo G
 4. Create the app in AdMob (one per platform) and a banner ad unit for each, then fill `ADMOB_ANDROID_APP_ID`, `ADMOB_IOS_APP_ID`, `EXPO_PUBLIC_ADMOB_BANNER_ANDROID` and `EXPO_PUBLIC_ADMOB_BANNER_IOS` in the `production` profile of `eas.json`. A production build fails without them, on purpose. In AdMob, set up the GDPR and IDFA (iOS tracking) messages under Privacy & messaging, and block ad categories that do not belong in a personal-finance app (high-interest loans, gambling, get-rich-quick schemes).
 5. `bunx eas-cli build --profile preview --platform android` builds an APK to try on a phone; `--profile production` builds for the stores, and `bunx eas-cli submit` uploads it.
 
+
+## License
+
+Proprietary, all rights reserved: see [LICENSE](LICENSE). No part of this repository may be used, copied or published without written permission.
