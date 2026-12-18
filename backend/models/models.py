@@ -111,6 +111,17 @@ class LoginModel(BaseModel):
     password: Annotated[SecretStr, Field(max_length=128)]
 
 
+class PasswordResetRequest(BaseModel):
+    email: EmailStr
+
+
+class PasswordResetConfirm(BaseModel):
+    email: EmailStr
+    # The 6-digit code emailed by POST /password-reset/request.
+    code: Annotated[str, Field(pattern=r"^\d{6}$")]
+    password: Password
+
+
 class TokenOut(BaseModel):
     """Returned by login. Send it on later requests as the header `Authorization: Bearer <access_token>`."""
 

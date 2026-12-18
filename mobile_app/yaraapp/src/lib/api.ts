@@ -264,6 +264,31 @@ export const api = {
       },
     }),
 
+  /** Emails a 6-digit code. Same answer whether or not the email has an account. */
+  requestPasswordReset: (email: string) =>
+    request<{ detail: string }>('/api/password-reset/request', {
+      method: 'POST',
+      body: { email },
+      auth: false,
+      messages: {
+        422: 'Escribe un correo válido.',
+        429: 'Ya pediste varios códigos. Espera un rato antes de pedir otro.',
+      },
+    }),
+
+  /** Sets the new password with the emailed code and returns a fresh login token. */
+  confirmPasswordReset: (email: string, code: string, password: string) =>
+    request<{ access_token: string }>('/api/password-reset/confirm', {
+      method: 'POST',
+      body: { email, code, password },
+      auth: false,
+      messages: {
+        400: 'El código no es correcto o ya venció. Revísalo o pide uno nuevo.',
+        422: 'Revisa los datos: el código tiene 6 dígitos y la contraseña al menos 8 caracteres.',
+        429: 'Demasiados intentos con códigos incorrectos. Espera unos minutos.',
+      },
+    }),
+
   getAccount: () => request<Account>('/api/account'),
   updateAccount: (changes: AccountUpdate) =>
     request<Account>('/api/account', {

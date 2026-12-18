@@ -10,6 +10,8 @@ type SessionValue = {
   signIn: (email: string, password: string) => Promise<void>;
   /** Creates the account and signs in with it. */
   register: (data: AccountCreate) => Promise<void>;
+  /** Sets a new password with an emailed code and signs in with it. */
+  resetPassword: (email: string, code: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
 };
 
@@ -32,11 +34,20 @@ export function SessionProvider({ children }: PropsWithChildren) {
     await clearToken();
   }
 
+  async function startSession(token: string) {
+    setAuthToken(token);
+    await saveToken(token);
+    setStatus('signedIn');
+  }
+
   async function signIn(email: string, password: string) {
     const { access_token } = await api.login(email, password);
-    setAuthToken(access_token);
-    await saveToken(access_token);
-    setStatus('signedIn');
+    await startSession(access_token);
+  }
+
+  async function resetPassword(email: string, code: string, password: string) {
+    const { access_token } = await api.confirmPasswordReset(email, code, password);
+    await startSession(access_token);
   }
 
   async function register(data: AccountCreate) {
@@ -64,5 +75,5 @@ export function SessionProvider({ children }: PropsWithChildren) {
     };
   }, []);
 
-  return <SessionContext value={{ status, signIn, register, signOut }}>{children}</SessionContext>;
+  return <SessionContext value={{ status, signIn, register, resetPassword, signOut }}>{children}</SessionContext>;
 }
