@@ -73,6 +73,14 @@ export default function LoginScreen() {
       <View style={styles.actions}>
         <Button label="Iniciar sesión" onPress={submit} loading={submitting} />
         <Button
+          label="¿Olvidaste tu contraseña?"
+          variant="ghost"
+          onPress={() =>
+            router.push({ pathname: '/forgot-password', params: { email: email.trim() } })
+          }
+          disabled={submitting}
+        />
+        <Button
           label="Crear una cuenta"
           variant="ghost"
           onPress={() => router.push('/register')}
