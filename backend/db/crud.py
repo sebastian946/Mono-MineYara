@@ -10,6 +10,9 @@ Conventions:
   pass the authenticated user's id so nobody can read or change someone else's data.
 """
 
+import hashlib
+import hmac
+import secrets
 from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import func, select, update
@@ -17,7 +20,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from db.security import DUMMY_HASH, hash_password, verify_password
-from db.tables import Account, AgentUsage, Analysis, Debt, Plan, Saving
+from db.tables import Account, AgentUsage, Analysis, Debt, PasswordResetCode, Plan, Saving
 from models.models import (
     AccountCreate,
     AccountOut,
@@ -43,6 +46,10 @@ class EmailAlreadyRegisteredError(Exception):
 
 class InvalidPasswordError(Exception):
     """The current password sent to authorize a change does not match."""
+
+
+class InvalidResetCodeError(Exception):
+    """The password reset code is wrong, expired, used up, or the email has no account."""
 
 
 def _normalize_email(email: str) -> str:
@@ -135,6 +142,76 @@ def delete_account(session: Session, account_id: int) -> bool:
     session.delete(account)
     session.commit()
     return True
+
+
+# ---------------------------------------------------------------------------
+# Password reset
+# ---------------------------------------------------------------------------
+
+def _reset_code_hash(code: str) -> str:
+    """HMAC of the code with the token secret: a leaked table does not reveal live codes."""
+    from settings.settings import settings
+
+    key = settings.API_AUTH_KEY.get_secret_value().encode()
+    return hmac.new(key, code.encode(), hashlib.sha256).hexdigest()
+
+
+def _as_utc(moment: datetime) -> datetime:
+    # SQLite gives back naive datetimes; PostgreSQL gives aware ones.
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
+def create_password_reset_code(
+    session: Session, email: str, valid_for: timedelta
+) -> tuple[AccountOut, str] | None:
+    """Issue a 6-digit code for the account with this email, cancelling any earlier one.
+
+    Returns the account and the code (to email; only its HMAC is stored), or None when no
+    account has the email. Callers must answer the same either way.
+    """
+    account = session.scalar(select(Account).where(Account.email == _normalize_email(email)))
+    if account is None:
+        return None
+    now = datetime.now(timezone.utc)
+    session.execute(
+        update(PasswordResetCode)
+        .where(PasswordResetCode.account_id == account.id, PasswordResetCode.used_at.is_(None))
+        .values(used_at=now)
+    )
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    session.add(PasswordResetCode(account_id=account.id, code_hash=_reset_code_hash(code), expires_at=now + valid_for))
+    session.commit()
+    return _account_out(account), code
+
+
+def reset_password_with_code(
+    session: Session, email: str, code: str, new_password: str, max_attempts: int
+) -> AccountOut:
+    """Set a new password if `code` is the account's live reset code.
+
+    The code works once, until it expires, and for at most `max_attempts` wrong guesses.
+    Success also invalidates every login token issued before. Raises InvalidResetCodeError.
+    """
+    account = session.scalar(select(Account).where(Account.email == _normalize_email(email)))
+    if account is None:
+        raise InvalidResetCodeError()
+    reset = session.scalar(
+        select(PasswordResetCode)
+        .where(PasswordResetCode.account_id == account.id, PasswordResetCode.used_at.is_(None))
+        .order_by(PasswordResetCode.id.desc())
+    )
+    now = datetime.now(timezone.utc)
+    if reset is None or _as_utc(reset.expires_at) <= now or reset.attempts >= max_attempts:
+        raise InvalidResetCodeError()
+    if not hmac.compare_digest(reset.code_hash, _reset_code_hash(code)):
+        reset.attempts += 1
+        session.commit()
+        raise InvalidResetCodeError()
+    reset.used_at = now
+    account.password_hash = hash_password(new_password)
+    account.token_version += 1
+    session.commit()
+    return _account_out(account)
 
 
 # ---------------------------------------------------------------------------

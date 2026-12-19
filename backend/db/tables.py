@@ -117,6 +117,21 @@ class Plan(Base):
         return self.analysis.currency
 
 
+class PasswordResetCode(Base):
+    """A one-time code emailed to reset a password. Only its HMAC is stored, never the code."""
+
+    __tablename__ = "password_reset_codes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), index=True)
+    code_hash: Mapped[str] = mapped_column(String(64))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Wrong guesses against this code; past the limit it stops working.
+    attempts: Mapped[int] = mapped_column(default=0, server_default="0")
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class AgentUsage(Base):
     """One row per call to the agent (analysis, plan or statement), to enforce the daily limit.
 

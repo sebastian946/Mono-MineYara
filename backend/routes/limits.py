@@ -84,6 +84,11 @@ login_failures_from = SlidingWindowLimiter(1, window)
 # Failures per address are allowed more room, since several people can share one address.
 login_failures_by_ip = SlidingWindowLimiter(settings.LOGIN_MAX_FAILURES * 4, window)
 registrations = SlidingWindowLimiter(settings.REGISTER_MAX_PER_HOUR, 3600)
+# Reset codes requested per email and per address, and wrong codes tried per address (each
+# code also dies after PASSWORD_RESET_MAX_ATTEMPTS wrong guesses).
+reset_requests = SlidingWindowLimiter(settings.PASSWORD_RESET_REQUESTS_PER_HOUR, 3600)
+reset_requests_by_ip = SlidingWindowLimiter(settings.PASSWORD_RESET_REQUESTS_PER_HOUR * 4, 3600)
+reset_failures_by_ip = SlidingWindowLimiter(settings.PASSWORD_RESET_MAX_ATTEMPTS * 4, window)
 
 
 def client_ip(request: Request) -> str:

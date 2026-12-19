@@ -14,6 +14,9 @@ import os
 os.environ["LANGSMITH_TRACING"] = "false"
 # RAG off: the agent never calls Voyage from tests.
 os.environ["VOYAGE_API_KEY"] = ""
+# Tests never send email.
+os.environ["RESEND_API_KEY"] = ""
+os.environ["SMTP_HOST"] = ""
 for _name, _value in {
     "DB_NAME": "test",
     "DB_HOST": "localhost",
@@ -58,9 +61,10 @@ def session():
 
 @pytest.fixture(autouse=True)
 def reset_limits():
-    """The login and register limits live in memory: start every test with none used."""
-    for limiter in (limits.login_failures, limits.login_failures_by_ip, limits.registrations):
-        limiter.clear()
+    """The in-memory limits (login, register, password reset): start every test with none used."""
+    for limiter in vars(limits).values():
+        if isinstance(limiter, limits.SlidingWindowLimiter):
+            limiter.clear()
 
 
 @pytest.fixture

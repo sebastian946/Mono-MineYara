@@ -11,7 +11,9 @@ data of the account that token belongs to.
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, Response, UploadFile, status
+from datetime import timedelta
+
+from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Request, Response, UploadFile, status
 
 from db import crud
 from graph import llm_graph
@@ -24,6 +26,8 @@ from models.models import (
     AnalysisStatus,
     Currency,
     LoginModel,
+    PasswordResetConfirm,
+    PasswordResetRequest,
     PlanCreate,
     PlanOut,
     PlanStatusUpdate,
@@ -32,6 +36,7 @@ from models.models import (
 )
 from routes import limits
 from routes.auth import CurrentAccount, SessionDep, create_access_token
+from services.email import send_email
 from settings.settings import settings
 
 logger = logging.getLogger(__name__)
@@ -74,6 +79,63 @@ def login(credentials: LoginModel, request: Request, session: SessionDep):
         # Same answer for an unknown email and a wrong password, so neither can be guessed.
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect email or password")
     limits.record_login_success(email)
+    version = crud.get_token_version(session, account.id) or 0
+    return TokenOut(access_token=create_access_token(account.id, version))
+
+
+RESET_EMAIL_SUBJECT = "Tu código para cambiar la contraseña de Yara"
+RESET_EMAIL_BODY = """Hola, {name}:
+
+Tu código para crear una contraseña nueva en Yara es:
+
+    {code}
+
+Vence en {minutes} minutos. Si no lo pediste, ignora este correo: tu contraseña sigue igual.
+
+Yara, tu asistente de finanzas
+"""
+
+
+@router.post("/password-reset/request", status_code=status.HTTP_202_ACCEPTED, tags=["Accounts"])
+def request_password_reset(
+    data: PasswordResetRequest, request: Request, session: SessionDep, background: BackgroundTasks
+):
+    """Email a 6-digit code to reset the password.
+
+    The answer is the same whether or not the email has an account, and the email is sent
+    after the response, so neither the content nor the timing reveals who is registered.
+    """
+    email = data.email.strip().lower()
+    ip = limits.client_ip(request)
+    if limits.reset_requests.is_blocked(email) or limits.reset_requests_by_ip.is_blocked(ip):
+        raise limits.too_many("Too many codes requested. Please wait before asking for another one.")
+    limits.reset_requests.hit(email)
+    limits.reset_requests_by_ip.hit(ip)
+    minutes = settings.PASSWORD_RESET_CODE_MINUTES
+    issued = crud.create_password_reset_code(session, email, timedelta(minutes=minutes))
+    if issued is not None:
+        account, code = issued
+        body = RESET_EMAIL_BODY.format(name=account.full_name, code=code, minutes=minutes)
+        background.add_task(send_email, account.email, RESET_EMAIL_SUBJECT, body)
+    return {"detail": "If the email has an account, a code is on its way."}
+
+
+@router.post("/password-reset/confirm", response_model=TokenOut, tags=["Accounts"])
+def confirm_password_reset(data: PasswordResetConfirm, request: Request, session: SessionDep):
+    """Set a new password with the emailed code. Signs out every other session and returns a
+    fresh login token, so the app goes straight in."""
+    ip = limits.client_ip(request)
+    if limits.reset_failures_by_ip.is_blocked(ip):
+        raise limits.too_many("Too many wrong codes. Please wait a few minutes and try again.")
+    try:
+        account = crud.reset_password_with_code(
+            session, data.email, data.code, data.password.get_secret_value(), settings.PASSWORD_RESET_MAX_ATTEMPTS
+        )
+    except crud.InvalidResetCodeError:
+        limits.reset_failures_by_ip.hit(ip)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired code") from None
+    # The owner proved access to the email: clear the failed logins that may have locked it.
+    limits.record_login_success(account.email)
     version = crud.get_token_version(session, account.id) or 0
     return TokenOut(access_token=create_access_token(account.id, version))
 

@@ -73,6 +73,21 @@ class Setting(BaseSettings):
     # Largest JSON body any other route accepts.
     MAX_JSON_KB: int = 256
 
+    # Email (password reset codes). RESEND_API_KEY sends through Resend's HTTP API; otherwise
+    # SMTP_HOST sends over SMTP (any provider). With neither, development logs the email and
+    # production sends nothing. EMAIL_FROM must be an address on a domain verified with the provider.
+    RESEND_API_KEY: SecretStr | None = None
+    SMTP_HOST: str | None = None
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: str | None = None
+    SMTP_PASSWORD: SecretStr | None = None
+    # 587 uses STARTTLS; set SMTP_SSL=true for providers that want TLS from the start (port 465).
+    SMTP_SSL: bool = False
+    EMAIL_FROM: str = "Yara <no-reply@example.com>"
+    PASSWORD_RESET_CODE_MINUTES: int = 15
+    PASSWORD_RESET_MAX_ATTEMPTS: int = 5
+    PASSWORD_RESET_REQUESTS_PER_HOUR: int = 3
+
     @model_validator(mode="after")
     def check_database(self) -> Self:
         if self.DATABASE_URL is None and not (self.DB_NAME and self.DB_HOST and self.DB_USERNAME):

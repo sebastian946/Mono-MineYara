@@ -47,5 +47,11 @@ services:
         value: "1000"
       - key: WEB_CONCURRENCY
         value: "1"
+      # Email for password reset codes, through Resend. EMAIL_FROM must be an address on a
+      # domain verified in Resend, e.g. "Yara <no-reply@yourdomain.com>".
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
       - key: LANGSMITH_TRACING
         value: "false"

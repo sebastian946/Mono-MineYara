@@ -82,6 +82,7 @@ function RootNavigator() {
         <Stack.Protected guard={!signedIn}>
           <Stack.Screen name="login" options={{ headerShown: false }} />
           <Stack.Screen name="register" options={{ title: 'Crear cuenta' }} />
+          <Stack.Screen name="forgot-password" options={{ title: 'Recuperar contraseña' }} />
         </Stack.Protected>
       </Stack>
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
